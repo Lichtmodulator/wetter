@@ -64,6 +64,7 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
     <span id="locName">Düsseldorf</span>
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
   </button>
+  <button class="ib" id="searchBtn" aria-label="Ort suchen"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
   <button class="ib" id="refBtn" aria-label="Aktualisieren"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button>
   <button class="ib" id="infoBtn" aria-label="Genauigkeit und Quellen"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button>
 </header>
@@ -1151,7 +1152,7 @@ document.addEventListener('click', e => {
   if (t.dataset.drone) { S.drone = t.dataset.drone; ls('wx.drone', S.drone); renderDrone(); return; }
   if (t.dataset.act === 'models') { S.showModels = !S.showModels; render3(); return; }
   switch (t.id) {
-    case 'locBtn': openSheet(); break;
+    case 'locBtn': case 'searchBtn': openSheet(); break;
     case 'sheetClose': closeSheet(); break;
     case 'refBtn': loadAll().then(() => { if (view() === 'radar') loadRadar(true); }); break;
     case 'infoBtn': location.hash = 'info'; break;
@@ -1184,7 +1185,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-21-7';
+const APP_V = '2026-12-21-8';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
