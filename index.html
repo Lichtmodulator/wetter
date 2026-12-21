@@ -145,6 +145,21 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 @media (prefers-color-scheme:dark){.sg .ps{color:#ffc94d}}
 .sg.best{border-color:#f5b400}
 .sg.past{opacity:.45}
+.sg .si{display:flex;justify-content:center;margin:-2px 0 -3px}
+.dd{margin:4px 0 10px;color:var(--ink)}
+.ddh{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-bottom:6px}
+.ddh div{background:var(--bg);border-radius:10px;padding:6px;text-align:center}
+.ddh b{display:block;font-size:15px}.ddh small{font-size:11px;color:var(--mut)}.ddh .ico{display:block;height:12px;line-height:0}
+.b3{display:grid;grid-template-columns:54px 40px 40px minmax(0,1fr) 78px;gap:6px;align-items:center;padding:6px 8px;border-radius:10px;background:var(--bg);margin-top:3px}
+.b3.nt{background:color-mix(in srgb,#1b2a4a 14%,var(--bg))}
+.b3 .tt{line-height:1.1}.b3 .tt small{font-size:11px;color:var(--mut)}.b3 .tt b{display:block;font-size:15px;color:#b07d00}
+.b3 .tp{font-size:18px;font-weight:700}
+.b3 .mm{display:flex;flex-direction:column;font-size:12px;line-height:1.35}
+.b3 .mm span{display:flex;align-items:center;gap:4px;white-space:nowrap}
+.b3 .mm .s{color:#b07d00;font-weight:700}.b3 .mm .p{color:var(--rain)}
+.b3 .wnd{display:flex;align-items:center;gap:4px;font-size:12px;line-height:1.2}
+.b3 .wnd small{font-size:10px;color:var(--mut)}
+@media (prefers-color-scheme:dark){.b3 .tt b,.b3 .mm .s{color:#ffc94d}}
 .sep{font-size:12px;font-weight:700;color:var(--mut);margin:14px 4px 2px;display:flex;align-items:center;gap:8px}
 .sep::after{content:"";flex:1;height:1px;background:var(--line)}
 </style>
@@ -420,7 +435,7 @@ async function loadAll() {
     S.kp = Array.isArray(kp) ? kp.map(k => ({ms: Date.parse(k.time_tag + 'Z'), kp: k.kp, obs: k.observed})) : null;
     S.ver = verify(prev, S.bs); S.W = makeWeights(S.ver);
     S.nc = nc ? nowcast(nc) : null;
-    S.cons = consensus(); radarBlend(); S.days = buildDays();
+    S.cons = consensus(); S.cmap = new Map(S.cons.map(c => [c.h, c])); radarBlend(); S.days = buildDays();
     S.loadedAt = Date.now();
   } catch (e) { console.error(e); S.fatal = String(e); }
   S.loading = false; setBusy(false); renderAll();
@@ -520,10 +535,10 @@ function consHour(h, ahead) {
     const M = S.om.models[m.id]; if (!nn(M.t[i])) continue;
     let t = M.t[i]; const b = S.ver?.[m.id]?.[lk]?.bias;
     if (nn(b) && ahead >= 0) t -= .5 * clamp(b, -3, 3) * clamp((168 - ahead) / 96, 0, 1);
-    mem.push({id: m.id, w: wOf(lk, m.id, ahead), wg: wOf('g', m.id, ahead), wp: wOf('p', m.id, ahead), t, at: M.at[i], rh: M.rh[i], pr: M.pr[i], sn: M.sn[i], wc: M.wc[i], cc: M.cc[i], cl: M.cl[i], cm: M.cm[i], ch: M.ch[i], vis: M.vis[i], ws: M.ws[i], gust: M.wg[i], wd: M.wd[i], w120: M.w120[i], cape: M.cape[i]});
+    mem.push({id: m.id, w: wOf(lk, m.id, ahead), wg: wOf('g', m.id, ahead), wp: wOf('p', m.id, ahead), t, at: M.at[i], rh: M.rh[i], pr: M.pr[i], sn: M.sn[i], wc: M.wc[i], cc: M.cc[i], cl: M.cl[i], cm: M.cm[i], ch: M.ch[i], vis: M.vis[i], ws: M.ws[i], gust: M.wg[i], wd: M.wd[i], w120: M.w120[i], cape: M.cape[i], sd: M.sd[i]});
   }
   const mo = S.bs?.mos.get(h);
-  if (mo && nn(mo.t) && ahead >= 0) mem.push({id: 'mosmix', w: wMos(lk), wg: wMos('g'), wp: wMos('p'), t: mo.t, pr: mo.pr, pop: mo.pop, cc: mo.cc, vis: mo.vis, ws: mo.ws, gust: mo.wg, wd: mo.wd});
+  if (mo && nn(mo.t) && ahead >= 0) mem.push({id: 'mosmix', w: wMos(lk), wg: wMos('g'), wp: wMos('p'), t: mo.t, pr: mo.pr, pop: mo.pop, cc: mo.cc, vis: mo.vis, ws: mo.ws, gust: mo.wg, wd: mo.wd, sd: nn(mo.sun) ? mo.sun * 60 : null});
   if (!mem.length) return null;
   const avg = (k, wk = 'w') => { let s = 0, sw = 0; for (const m of mem) { const v = m[k]; if (!nn(v)) continue; s += m[wk] * v; sw += m[wk]; } return sw ? s / sw : null; };
   const share = (fn, wk = 'w') => { let s = 0, sw = 0; for (const m of mem) { const v = fn(m); if (v == null) continue; s += m[wk] * v; sw += m[wk]; } return sw ? s / sw : 0; };
@@ -535,7 +550,7 @@ function consHour(h, ahead) {
     h, ms: h * HOUR, ahead, n: mem.length, t, spread: Math.sqrt(sv / sw), tmin: Math.min(...ts), tmax: Math.max(...ts),
     at: avg('at'), rh: avg('rh'), pr: avg('pr', 'wp'), sn: avg('sn', 'wp'),
     pop: share(m => nn(m.pop) ? m.pop / 100 : nn(m.pr) ? (m.pr >= .1 ? 1 : 0) : null, 'wp'),
-    cc: avg('cc'), cl: avg('cl'), cm: avg('cm'), ch: avg('ch'), ws: avg('ws', 'wg'), gust: avg('gust', 'wg'),
+    sd: avg('sd', 'wp'), cc: avg('cc'), cl: avg('cl'), cm: avg('cm'), ch: avg('ch'), ws: avg('ws', 'wg'), gust: avg('gust', 'wg'),
     g80: wpct(mem.map(m => m.gust), mem.map(m => m.wg), .8), w120: avg('w120', 'wg'),
     wd: (x || y) ? (Math.atan2(x, y) * 180 / Math.PI + 360) % 360 : null,
     vis: wpct(mem.map(m => m.vis), mem.map(m => m.w), .5),
@@ -622,7 +637,8 @@ function segsDet(dk) {
     const ahead = Math.max(0, slots[0].h - nowH);
     const mem = MODELS.map(m => { const M = S.om.models[m.id]; return {w: wOf('p', m.id, ahead), sd: x => M.sd[x.i], pr: x => M.pr[x.i]}; });
     if (S.bs) mem.push({w: wMos('p'), sd: x => { const r = S.bs.mos.get(x.h); return r && nn(r.sun) ? r.sun * 60 : null; }, pr: x => { const r = S.bs.mos.get(x.h); return r ? r.pr : null; }});
-    return {name: sg.name, past: slots.every(x => x.past), ...segAgg(mem, slots)};
+    const ccs = slots.map(x => S.cmap?.get(x.h)?.cc).filter(nn);
+    return {name: sg.name, past: slots.every(x => x.past), cc: ccs.length ? ccs.reduce((p, q) => p + q, 0) / ccs.length : null, ...segAgg(mem, slots)};
   });
   // Sonnenstunden gesamt (gewichtetes Mittel der Modelle)
   let sw = 0, sh = 0;
@@ -638,6 +654,58 @@ function hF(ms) { const [H, M] = hm(ms).split(':').map(Number); return H + M / 6
 function hTxt(v) { const H = Math.floor(v + 1e-6), M = Math.round((v - H) * 60); return M ? `${H}:${String(M).padStart(2, '0')}` : `${H}`; }
 const ICS = '<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" fill="#f5b400"/><g stroke="#f5b400" stroke-width="2.4" stroke-linecap="round"><path d="M12 1.5v2.5M12 20v2.5M1.5 12H4M20 12h2.5M4.6 4.6l1.8 1.8M17.6 17.6l1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></g></svg>';
 const ICR = '<svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c-3.5 5-6.5 8.4-6.5 12a6.5 6.5 0 0 0 13 0c0-3.6-3-7-6.5-12z" fill="#1c7ed6"/></svg>';
+function segKind(s) {
+  const r = s.rain ?? 0, su = s.sun ?? 0;
+  if (r >= .5) return 'rain';
+  if (!s.light) return r >= .3 ? 'drizzle' : (nn(s.cc) ? (s.cc < 30 ? 'clear-n' : s.cc < 70 ? 'partly-n' : 'cloudy') : 'partly-n');
+  if (r >= .3) return su >= .2 ? 'showers' : 'drizzle';
+  return su >= .55 ? 'clear' : su >= .2 ? 'partly' : 'cloudy';
+}
+function blockStats(dk, a, b) {
+  if (!S.om && !S.bs) return null;
+  const nowH = Math.floor(Date.now() / HOUR);
+  const list = S.om ? [...S.om.idx].map(([h, i]) => ({h, i})) : [...S.bs.mos.keys()].map(h => ({h}));
+  const slots = slotsFor(dk, {a, b}, list); if (!slots.length) return null;
+  const ahead = Math.max(0, slots[0].h - nowH);
+  const mem = S.om ? MODELS.map(m => { const M = S.om.models[m.id]; return {w: wOf('p', m.id, ahead), sd: x => M.sd[x.i], pr: x => M.pr[x.i]}; }) : [];
+  if (S.bs) mem.push({w: wMos('p'), sd: x => { const r = S.bs.mos.get(x.h); return r && nn(r.sun) ? r.sun * 60 : null; }, pr: x => { const r = S.bs.mos.get(x.h); return r ? r.pr : null; }});
+  const ag = segAgg(mem, slots);
+  let sw = 0, sm = 0, pw = 0, pm = 0;
+  for (const m of mem) {
+    let n = 0, s2 = 0, nr = 0, r = 0;
+    for (const x of slots) { const v = m.sd(x); if (nn(v)) { n++; s2 += v; } const p = m.pr(x); if (nn(p)) { nr++; r += p; } }
+    if (n >= Math.ceil(slots.length * .6)) { sw += m.w; sm += m.w * s2 / n * slots.length / 60; }
+    if (nr >= Math.ceil(slots.length * .6)) { pw += m.w; pm += m.w * r / nr * slots.length; }
+  }
+  const cs = slots.map(x => S.cmap?.get(x.h)).filter(Boolean);
+  const mean = k => { const v = cs.map(c => c[k]).filter(nn); return v.length ? v.reduce((p, q) => p + q, 0) / v.length : null; };
+  let x = 0, y = 0; for (const c of cs) if (nn(c.wd)) { const rr = c.wd * Math.PI / 180, w = c.ws || 1; x += w * Math.sin(rr); y += w * Math.cos(rr); }
+  const g = cs.map(c => c.g80 ?? c.gust).filter(nn);
+  const out = {...ag, sunMin: sw ? sm / sw : null, mm: pw ? pm / pw : null, t: mean('t'), ws: mean('ws'), cc: mean('cc'), gust: g.length ? Math.max(...g) : null,
+    wd: (x || y) ? (Math.atan2(x, y) * 180 / Math.PI + 360) % 360 : null, lightN: slots.filter(s3 => s3.light).length, endMs: slots[slots.length - 1].h * HOUR, startMs: slots[0].h * HOUR - HOUR,
+    snow: cs.some(c => (c.sn || 0) > .05 && c.t <= 1)};
+  const frac = out.lightN && nn(out.sunMin) ? out.sunMin / (out.lightN * 60) : 0;
+  out.kind = (out.rain ?? 0) >= .5 && (out.mm ?? 0) >= .3 ? (out.snow ? 'snow' : out.mm < .6 ? 'drizzle' : 'rain')
+    : (out.rain ?? 0) >= .3 ? (out.light && frac >= .15 ? 'showers' : 'drizzle')
+    : out.light ? (frac >= .55 ? 'clear' : frac >= .2 ? 'partly' : (out.cc ?? 90) < 85 ? 'cloudy' : 'overcast')
+    : ((out.cc ?? 90) < 30 ? 'clear-n' : (out.cc ?? 90) < 65 ? 'partly-n' : (out.cc ?? 90) < 85 ? 'cloudy' : 'overcast');
+  return out;
+}
+const pad2 = n => String(n % 24).padStart(2, '0');
+function windArrow(wd) { return nn(wd) ? `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${(wd + 180) % 360}deg)"><circle cx="12" cy="12" r="10" fill="none" stroke="var(--line)" stroke-width="2"/><path d="M12 4l4.5 13-4.5-3-4.5 3z" fill="var(--ink)"/></svg>` : ''; }
+function dayDetail(dk, sd, far) {
+  const ev = sunDay(dk), now = Date.now(), blocks = [];
+  for (let a = 0; a < 24; a += 3) { const b = blockStats(dk, a, a + 3); if (!b || b.endMs <= now) continue; blocks.push({a, ...b}); }
+  if (!blocks.length) return '';
+  const T = t => t ? hm(t) : '–';
+  const gmax = Math.max(...blocks.map(b => b.gust).filter(nn), 0), mmSum = blocks.reduce((p, b) => p + (b.mm || 0), 0);
+  let h = `<div class="ddh"><div><span class="ico">${ICS}</span><b>${sd && nn(sd.sunH) ? de(sd.sunH, 1) + ' Std.' : '–'}</b><small>Sonne</small></div><div><b>${T(ev.riseUp)}</b><small>Aufgang</small></div><div><b>${T(ev.riseDown)}</b><small>Untergang</small></div><div><b>${de(gmax)}</b><small>Böen km/h</small></div></div>`;
+  h += blocks.map(b => `<div class="b3${b.light ? '' : ' nt'}"><div class="tt"><small>${pad2(b.a)}:00 –</small><b>${pad2(b.a + 3)}:00</b></div>${icon(b.kind, 40)}<div class="tp">${de(b.t)}°</div>
+    <div class="mm"><span class="s">${ICS} ${b.lightN ? de(b.sunMin) + ' min' : '–'}</span><span class="p">${ICR} ${nn(b.rain) ? de(b.rain * 100) + ' %' : '–'}</span><span class="p">${ICR} ${nn(b.mm) ? de(b.mm, 1) + ' mm' : '–'}</span></div>
+    <div class="wnd">${windArrow(b.wd)}<span><b>${de(b.ws)}</b> km/h<br><small>${comp8(b.wd)} · Böen ${de(b.gust)}</small></span></div></div>`).join('');
+  h += `<div class="src">${far ? 'Stundenwerte aus den wenigen Modellen, die so weit rechnen – nur Tendenz. ' : ''}Sonne = erwartete Sonnenminuten im Block · Regen = Chance auf mind. 0,2 mm und erwartete Menge · Gesamt ${de(mmSum, 1)} mm</div>`;
+  return `<div class="dd">${h}</div>`;
+}
 function segRange(sg, dk) {
   // Uhrzeit des Abschnitts; bei Tageslicht begrenzt auf Sonnenauf- und -untergang
   const ev = sunDay(dk); let a = sg.a, b = sg.b;
@@ -655,7 +723,7 @@ function segHtml(sd, dk) {
     if (s.past) return `<div class="sg past">${head}<span class="mut">vorbei</span></div>`;
     const sunRow = s.light ? `<span class="l">${ICS}${bar(s.sun || 0, '#f5b400')}<b class="ps">${nn(s.sun) ? de(s.sun * 100) + '%' : '–'}</b></span>` : `<span class="l dk">dunkel</span>`;
     const rainRow = `<span class="l">${ICR}${bar(s.rain || 0, '#1c7ed6')}<b class="pr">${nn(s.rain) ? de(s.rain * 100) + '%' : '–'}</b></span>`;
-    return `<div class="sg${best === j ? ' best' : ''}${s.light ? '' : ' dark'}">${head}${sunRow}${rainRow}</div>`;
+    return `<div class="sg${best === j ? ' best' : ''}${s.light ? '' : ' dark'}">${head}<span class="si">${icon(segKind(s), 34)}</span>${sunRow}${rainRow}</div>`;
   }).join('')}</div>`;
 }
 function dayKind(d, cc, hrs) {
@@ -982,10 +1050,10 @@ function render14() {
     h += `<details class="r14"><summary><div class="d">${i === 0 && dayKey(Date.now()) === r.dk ? 'Heute' : wdS(r.ms)}<small>${dmS(r.ms)}</small></div>${icon(r.kind, 32)}<div class="pp">${r.pop != null && r.pop >= .1 ? de(r.pop * 100) + '%' : ''}</div>
       <div class="rng"><span class="lo">${de(r.tmin[1])}°</span><div class="bar">${u}<i class="c" style="left:${P(r.tmin[1])}%;width:${Math.max(2, P(r.tmax[1]) - P(r.tmin[1])).toFixed(1)}%"></i></div><span class="hi2">${de(r.tmax[1])}°</span></div>
       <span class="cdot" style="background:${col}" title="Sicherheit"></span>${segHtml(r.sd, r.dk)}</summary>
-      <div class="more">${KTXT[r.kind]}${r.sd && nn(r.sd.sunH) ? ` · Sonne insgesamt ca. ${de(r.sd.sunH, r.sd.sunH < 3 ? 1 : 0)} Std.` : ''} · Regenwahrscheinlichkeit (≥ 0,5 mm) ${r.pop != null ? de(r.pop * 100) + ' %' : '–'} · Menge ${r.ens ? `wahrscheinlich ${de(r.ens.p50, 1)} mm, im ungünstigen Fall ${de(r.ens.p90, 1)} mm` : de(r.pr, 1) + ' mm'}<br>
+      <div class="more">${dayDetail(r.dk, r.sd, i >= 7)}${KTXT[r.kind]}${r.sd && nn(r.sd.sunH) ? ` · Sonne insgesamt ca. ${de(r.sd.sunH, r.sd.sunH < 3 ? 1 : 0)} Std.` : ''} · Regenwahrscheinlichkeit (≥ 0,5 mm) ${r.pop != null ? de(r.pop * 100) + ' %' : '–'} · Menge ${r.ens ? `wahrscheinlich ${de(r.ens.p50, 1)} mm, im ungünstigen Fall ${de(r.ens.p90, 1)} mm` : de(r.pr, 1) + ' mm'}<br>
       ${r.ens ? `Höchstwert ${de(r.tmax[0])}° bis ${de(r.tmax[2])}°, Tiefstwert ${de(r.tmin[0])}° bis ${de(r.tmin[2])}° (80 % der Läufe) · ${r.ens.n} Läufe aus ${r.ens.models.map(m => ENS[m].name).join(', ')}` : `Konsens aus ${r.n} Quellen`} · Sicherheit ${r.conf != null ? CONF[r.conf][0] : '–'}</div></details>`;
   });
-  h += `<div class="src" style="margin-top:12px">Tageszeiten: <b style="color:#c98f00">gelb</b> = Chance auf Sonne (Anteil der Stunden mit mind. 20 Min. Sonne, über alle Modelle bzw. Läufe) · <b style="color:var(--rain)">blau</b> = Chance auf Regen (mind. 0,2 mm im Abschnitt) · ★ = beste Tageszeit · Uhrzeit bei Tageslicht ab Sonnenaufgang bzw. bis Sonnenuntergang<br>Balken: wahrscheinlichster Bereich Tief → Hoch · helle Fläche: Spanne, in der 80 % der Ensemble-Läufe liegen · Punkt: Sicherheit (grün hoch, orange mittel, rot gering)</div>`;
+  h += `<div class="src" style="margin-top:12px">Tag antippen = 3-Stunden-Ansicht mit Sonnenminuten, Regen und Wind.<br>Tageszeiten: <b style="color:#c98f00">gelb</b> = Chance auf Sonne (Anteil der Stunden mit mind. 20 Min. Sonne, über alle Modelle bzw. Läufe) · <b style="color:var(--rain)">blau</b> = Chance auf Regen (mind. 0,2 mm im Abschnitt) · ★ = beste Tageszeit · Uhrzeit bei Tageslicht ab Sonnenaufgang bzw. bis Sonnenuntergang<br>Balken: wahrscheinlichster Bereich Tief → Hoch · helle Fläche: Spanne, in der 80 % der Ensemble-Läufe liegen · Punkt: Sicherheit (grün hoch, orange mittel, rot gering)</div>`;
   el.innerHTML = h;
 }
 function arrow(az) { return `<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${az + 180}deg)"><path d="M12 3l5 14-5-3-5 3z" fill="#f59f00"/></svg>`; }
