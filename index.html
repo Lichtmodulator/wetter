@@ -107,6 +107,7 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 .strip .h small{display:block;font-size:12px}
 .strip .h b{display:block;font-size:16px}
 .strip .h .p{font-size:12px;color:var(--rain);font-weight:700;min-height:16px}
+.p.lo,.pp .lo{opacity:.5}
 .pq{font-size:10px;color:var(--mut);font-weight:500;line-height:1.1;white-space:nowrap}.strip .h .pq{min-height:11px}
 .r14 .pp .pq{display:block}.qq{font-size:10.5px;color:var(--mut);font-weight:500;margin-left:5px}
 </style>
@@ -1285,7 +1286,7 @@ function renderNow() {
     h += `<div class="card nc"><h3>${esc(nc.msg)}</h3>${nc.sub ? `<div class="mut" style="font-size:14px">${esc(nc.sub)}</div>` : ''}<svg class="chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Regen am Standort in den nächsten 2 Stunden">${bars}</svg><div class="src">DWD-Regenradar genau an deinem Ort, alle 5 Min. · Radarlauf ${hm(nc.srcT)} Uhr · Vorhersage bis 2 Std. (hellere Balken)</div></div>`;
   } else h += `<div class="card"><h3>Radar-Kurzvorhersage nicht verfügbar</h3><div class="src">${esc(S.src.nc?.err || 'außerhalb des deutschen Radarverbunds?')}</div></div>`;
   const next = S.cons.filter(c => c.h >= nowH).slice(0, 25);
-  h += `<div class="card"><h3>Nächste 24 Stunden</h3><div class="strip">${next.map((c, i) => `<div class="h${i === 0 ? ' now' : ''}"><small>${i === 0 ? 'Jetzt' : hourOf(c.ms) + ' Uhr'}</small>${icon(kindOf(c, isDay(c.ms)), 34)}<b>${de(c.t)}°</b><div class="p">${c.pop >= .15 ? de(c.pop * 100) + '%' : ''}</div><div class="pq">${c.pop >= .15 ? (c.radar ? 'Radar' : qn(c.rY, c.rN)) : ''}</div></div>`).join('')}</div>
+  h += `<div class="card"><h3>Nächste 24 Stunden</h3><div class="strip">${next.map((c, i) => `<div class="h${i === 0 ? ' now' : ''}"><small>${i === 0 ? 'Jetzt' : hourOf(c.ms) + ' Uhr'}</small>${icon(kindOf(c, isDay(c.ms)), 34)}<b>${de(c.t)}°</b><div class="p${c.pop < .15 ? ' lo' : ''}">${nn(c.pop) ? de(c.pop * 100) + '%' : '–'}</div><div class="pq">${c.radar ? 'Radar' : qn(c.rY, c.rN)}</div></div>`).join('')}</div>
     <div class="src">Prozent = Regenwahrscheinlichkeit (Anteil der Modelle mit Regen, gewichtet) · nächste 2 Std. aus dem DWD-Radar</div></div>`;
   const n24 = next.slice(0, 24); if (n24.length) {
     const sp = Math.max(...n24.map(c => c.spread)), unsure = n24.filter(c => c.pop > .3 && c.pop < .7).length;
@@ -1312,7 +1313,7 @@ function render3() {
       <div class="dsum"><span>Regen <b>${d.pop != null ? de(d.pop * 100) + ' %' : '–'}</b>${d.popN ? ` <small>(${qn(d.popY, d.popN, true)})</small>` : ''}</span><span>Menge <b>${de(d.prSum, 1)} mm</b></span><span>Böen bis <b>${de(d.gust)} km/h</b></span>${confB(d.conf)}</div>
       ${segHtml(segsDet(d.dk), d.dk)}
       ${dayChart(d, lo, hi)}
-      <div class="g3">${[0, 3, 6, 9, 12, 15, 18, 21].map(hh => { const c = d.all.find(x => hourOf(x.ms) === hh) ; return c ? `<div style="${c.h < Math.floor(Date.now() / HOUR) ? 'opacity:.4' : ''}"><small>${hh}h</small>${icon(kindOf(c, isDay(c.ms)), 26)}<b>${de(c.t)}°</b><div class="p">${c.pop >= .15 ? de(c.pop * 100) + '%' : '&nbsp;'}</div><div class="pq">${c.pop >= .15 ? (c.radar ? 'Radar' : qn(c.rY, c.rN)) : '&nbsp;'}</div><small>${de(c.g80 ?? c.gust)}</small></div>` : '<div></div>'; }).join('')}</div>
+      <div class="g3">${[0, 3, 6, 9, 12, 15, 18, 21].map(hh => { const c = d.all.find(x => hourOf(x.ms) === hh) ; return c ? `<div style="${c.h < Math.floor(Date.now() / HOUR) ? 'opacity:.4' : ''}"><small>${hh}h</small>${icon(kindOf(c, isDay(c.ms)), 26)}<b>${de(c.t)}°</b><div class="p${c.pop < .15 ? ' lo' : ''}">${nn(c.pop) ? de(c.pop * 100) + '%' : '–'}</div><div class="pq">${c.radar ? 'Radar' : qn(c.rY, c.rN) || '&nbsp;'}</div><small>${de(c.g80 ?? c.gust)}</small></div>` : '<div></div>'; }).join('')}</div>
       <div class="src">Unterste Zahl: Böen in km/h · ${used.size} Quellen an diesem Tag</div></div>`;
   }
   if (S.showModels) h += `<div class="legend">${[...MODELS, MOS].map(m => `<span><i style="background:${m.col}"></i>${esc(m.name)}</span>`).join('')}</div>`;
@@ -1365,7 +1366,7 @@ function render14() {
     const ps = photoScore(r.dk, i);
     const u = nn(r.tmin[0]) && nn(r.tmax[2]) ? `<i class="u" style="left:${P(r.tmin[0])}%;width:${(P(r.tmax[2]) - P(r.tmin[0])).toFixed(1)}%"></i>` : '';
     const col = r.conf == null ? 'var(--cloud2)' : ['var(--bad)', 'var(--warn)', 'var(--ok)'][r.conf];
-    h += `<details class="r14" data-dk="${r.dk}"><summary><div class="d">${i === 0 && dayKey(Date.now()) === r.dk ? 'Heute' : wdS(r.ms)}<small>${dmS(r.ms)}</small></div>${icon(r.kind, 32)}<div class="pp">${r.pop != null && r.pop >= .1 ? de(r.pop * 100) + '%' + (r.popN ? `<span class="pq">${qn(r.popY, r.popN)}</span>` : '') : ''}<span class="sh">${ps ? '☀ ' + de(ps.sunH, 1) + ' h' : ''}</span></div>
+    h += `<details class="r14" data-dk="${r.dk}"><summary><div class="d">${i === 0 && dayKey(Date.now()) === r.dk ? 'Heute' : wdS(r.ms)}<small>${dmS(r.ms)}</small></div>${icon(r.kind, 32)}<div class="pp"><span class="${r.pop != null && r.pop < .1 ? 'lo' : ''}">${r.pop != null ? de(r.pop * 100) + '%' : ''}</span>${r.popN ? `<span class="pq">${qn(r.popY, r.popN)}</span>` : ''}<span class="sh">${ps ? '☀ ' + de(ps.sunH, 1) + ' h' : ''}</span></div>
       <div class="rng"><span class="lo">${de(r.tmin[1])}°</span><div class="bar">${u}<i class="c" style="left:${P(r.tmin[1])}%;width:${Math.max(2, P(r.tmax[1]) - P(r.tmin[1])).toFixed(1)}%"></i></div><span class="hi2">${de(r.tmax[1])}°</span></div>
       <span class="cdot" style="background:${col}" title="Sicherheit"></span>${segHtml(r.sd, r.dk)}</summary>
       <div class="more">${dayDetail(r.dk, r.sd, i >= 7, r.src)}${KTXT[r.kind]} · Regenwahrscheinlichkeit (≥ 0,5 mm) ${r.pop != null ? de(r.pop * 100) + ' %' + (r.popN ? ` (${qn(r.popY, r.popN, true)})` : '') : '–'} · Menge ${r.ens ? `wahrscheinlich ${de(r.ens.p50, 1)} mm, im ungünstigen Fall ${de(r.ens.p90, 1)} mm` : de(r.pr, 1) + ' mm'}<br>
@@ -1509,7 +1510,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-21-25';
+const APP_V = '2026-12-21-26';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
