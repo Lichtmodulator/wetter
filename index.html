@@ -217,7 +217,7 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 <style>
 .vt{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}
 .vt th,.vt td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:right}
-.vt th:first-child,.vt td:first-child{text-align:left}.vt td:not(:first-child){white-space:nowrap}
+.vt th:first-child,.vt td:first-child{text-align:left}.vt td:not(:first-child){white-space:nowrap}.vt td.app{font-weight:800;color:var(--ok)}
 .vt th{font-size:11px;color:var(--mut);font-weight:600}
 .wb{height:6px;border-radius:3px;background:var(--sky);display:block;margin-top:3px}
 .sl{list-style:none;padding:0;margin:6px 0 0;font-size:14px}
@@ -441,7 +441,7 @@ async function loadAll() {
     S.cur = cur && cur.weather ? {...cur.weather, station: (cur.sources || []).find(s => s.id === cur.weather.source_id)} : null;
     S.alerts = al ? (al.alerts || []) : null; S.alertLoc = al?.location;
     S.kp = Array.isArray(kp) ? kp.map(k => ({ms: Date.parse(k.time_tag + 'Z'), kp: k.kp, obs: k.observed})) : null;
-    S.ver = verify(prev, S.bs); S.W = makeWeights(S.ver);
+    S.ver = verify(prev, S.bs); S.W = makeWeights(S.ver); try { S.skill = skillCheck(prev, S.bs); } catch (e) { console.error(e); S.skill = null; }
     S.nc = nc ? nowcast(nc) : null;
     BSC.clear(); S.cons = consensus(); S.cmap = new Map(S.cons.map(c => [c.h, c])); radarBlend(); S.days = buildDays();
     S.loadedAt = Date.now();
@@ -526,6 +526,57 @@ function verify(prev, bs) {
     res[m.id] = r;
   }
   return res;
+}
+// ---- Erfolgskontrolle: Lernen auf Tag 30–15 zurück, blind testen auf den letzten 14 Tagen ----
+function skillCheck(prev, bs) {
+  if (!prev || !bs || !prev.hourly) return null;
+  const T = prev.hourly.time.map(t => t * 1000), H = prev.hourly, now = Date.now(), nowH = Math.floor(now / HOUR), cut = now - 14 * 864e5, today = dayKey(now);
+  const ob = i => { const h = Math.round(T[i] / HOUR); return h < nowH ? bs.obs.get(h) : null; };
+  const ids = MODELS.map(m => m.id).filter(id => H['temperature_2m_previous_day1_' + id]);
+  const eq = 1 / ids.length, train = {}, test = {};
+  for (const id of ids) {
+    const t = H['temperature_2m_previous_day1_' + id], p = H['precipitation_previous_day1_' + id], sd = H['sunshine_duration_previous_day1_' + id];
+    const tr = {tn: 0, ta: 0, tb: 0, pn: 0, ph: 0, sf: 0, so: 0, sn: 0, sa: 0};
+    T.forEach((ms, i) => { if (ms >= cut) return; const o = ob(i); if (o && nn(o.t) && nn(t?.[i])) { tr.tn++; tr.ta += Math.abs(t[i] - o.t); tr.tb += t[i] - o.t; } });
+    for (let i = 0; i + 2 < T.length; i += 3) { if (T[i] >= cut) break; let f = 0, o2 = 0, ok = true; for (let k = 0; k < 3; k++) { const o = ob(i + k); if (!o || !nn(o.pr) || !nn(p?.[i + k])) { ok = false; break; } f += p[i + k]; o2 += o.pr; } if (ok) { tr.pn++; if ((f >= .2) === (o2 >= .2)) tr.ph++; } }
+    const days = new Map(); T.forEach((ms, i) => { const h = Math.round(ms / HOUR); if (h >= nowH) return; const dk = slotMeta(h).dk; if (dk >= today) return; const o = bs.obs.get(h); let e = days.get(dk); if (!e) { e = {f: 0, o: 0, n: 0, ms}; days.set(dk, e); } if (nn(sd?.[i]) && o && nn(o.sun)) { e.f += sd[i] / 60; e.o += o.sun; e.n++; } });
+    test[id] = {days};
+    for (const e of days.values()) if (e.n >= 22 && e.ms < cut) { tr.sn++; tr.sf += e.f; tr.so += e.o; tr.sa += Math.abs(e.f - e.o) / 60; }
+    train[id] = tr;
+  }
+  const W = (key) => { const raw = {}; for (const id of ids) { const r = train[id]; let v = null;
+      if (key === 't' && r.tn >= 48) v = 1 / ((r.ta / r.tn) ** 2 + .1); if (key === 'p' && r.pn >= 16) v = 1 / ((1 - r.ph / r.pn) + .05); if (key === 's' && r.sn >= 5) v = 1 / ((r.sa / r.sn) ** 2 + .25);
+      if (v != null) raw[id] = v; }
+    const sum = Object.values(raw).reduce((a, b) => a + b, 0), med = Object.keys(raw).length ? median(Object.values(raw).map(v => v / sum)) : eq;
+    return Object.fromEntries(ids.map(id => [id, .5 * (raw[id] != null ? raw[id] / sum : med) + .5 * eq])); };
+  const wt = W('t'), wp = W('p'), ws = W('s');
+  const bias = id => train[id].tn ? clamp(train[id].tb / train[id].tn, -3, 3) : 0;
+  const fac = id => train[id].sf > 30 ? clamp(1 - .5 * (1 - train[id].so / train[id].sf), .4, 1.3) : 1;
+  // Temperatur
+  const tErr = Object.fromEntries(ids.map(id => [id, {n: 0, a: 0}])), cErr = {n: 0, a: 0}, mErr = {n: 0, a: 0};
+  T.forEach((ms, i) => { if (ms < cut) return; const o = ob(i); if (!o || !nn(o.t)) return; let sw = 0, sv = 0, n = 0, sm = 0;
+    for (const id of ids) { const v = H['temperature_2m_previous_day1_' + id][i]; if (!nn(v)) continue; tErr[id].n++; tErr[id].a += Math.abs(v - o.t); sw += wt[id]; sv += wt[id] * (v - .5 * bias(id)); n++; sm += v; }
+    if (sw) { cErr.n++; cErr.a += Math.abs(sv / sw - o.t); mErr.n++; mErr.a += Math.abs(sm / n - o.t); } });
+  // Regen ja/nein (3-Stunden-Blöcke)
+  const pHit = Object.fromEntries(ids.map(id => [id, {n: 0, h: 0}])), cHit = {n: 0, h: 0}, mHit = {n: 0, h: 0};
+  for (let i = 0; i + 2 < T.length; i += 3) { if (T[i] < cut) continue; let o2 = 0, ok = true; for (let k = 0; k < 3; k++) { const o = ob(i + k); if (!o || !nn(o.pr)) { ok = false; break; } o2 += o.pr; } if (!ok) continue;
+    const yes = o2 >= .2; let sw = 0, sy = 0, n = 0, ny = 0;
+    for (const id of ids) { const p = H['precipitation_previous_day1_' + id]; let f = 0, okm = true; for (let k = 0; k < 3; k++) { if (!nn(p[i + k])) { okm = false; break; } f += p[i + k]; } if (!okm) continue; const fy = f >= .2; pHit[id].n++; if (fy === yes) pHit[id].h++; sw += wp[id]; if (fy) sy += wp[id]; n++; if (fy) ny++; }
+    if (sw) { cHit.n++; if ((sy / sw >= .5) === yes) cHit.h++; mHit.n++; if ((ny / n >= .5) === yes) mHit.h++; } }
+  // Sonne pro Tag
+  const sErr = Object.fromEntries(ids.map(id => [id, {n: 0, a: 0}])), csErr = {n: 0, a: 0}, msErr = {n: 0, a: 0};
+  const dks = new Set(); for (const id of ids) for (const [dk, e] of test[id].days) if (e.n >= 22 && e.ms >= cut) dks.add(dk);
+  for (const dk of dks) { let sw = 0, sv = 0, n = 0, sm = 0, obs = null;
+    for (const id of ids) { const e = test[id].days.get(dk); if (!e || e.n < 22) continue; obs = e.o / 60; const f = e.f / 60; sErr[id].n++; sErr[id].a += Math.abs(f - obs); sw += ws[id]; sv += ws[id] * f * fac(id); n++; sm += f; }
+    if (sw && obs != null) { csErr.n++; csErr.a += Math.abs(sv / sw - obs); msErr.n++; msErr.a += Math.abs(sm / n - obs); } }
+  const res = (e, k = 'a') => e.n ? e[k] / e.n : null;
+  const out = {t: {app: res(cErr), mean: res(mErr), models: Object.fromEntries(ids.map(id => [id, res(tErr[id])]))},
+    p: {app: cHit.n ? cHit.h / cHit.n : null, mean: mHit.n ? mHit.h / mHit.n : null, models: Object.fromEntries(ids.map(id => [id, pHit[id].n ? pHit[id].h / pHit[id].n : null]))},
+    s: {app: res(csErr), mean: res(msErr), models: Object.fromEntries(ids.map(id => [id, res(sErr[id])]))}, nT: cErr.n, nP: cHit.n, nS: csErr.n};
+  for (const k of ['t', 'p', 's']) { const vals = Object.values(out[k].models).filter(nn), a = out[k].app; if (!nn(a)) continue;
+    out[k].beat = k === 'p' ? vals.filter(v => v < a).length : vals.filter(v => v > a).length; out[k].of = vals.length;
+    const best = Object.entries(out[k].models).filter(([, v]) => nn(v)).sort((x, y) => k === 'p' ? y[1] - x[1] : x[1] - y[1])[0]; out[k].best = best; }
+  return out;
 }
 function makeWeights(ver) {
   if (!ver) return null;
@@ -1068,7 +1119,7 @@ function renderNow() {
     const lvl = sp < 1.2 && unsure < 4 ? 2 : sp < 2.5 && unsure < 10 ? 1 : 0;
     h += `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Wie einig sind sich die Modelle?</h3>${confB(lvl)}</div>
       <p style="margin:8px 0 0;font-size:14px">Temperatur: Abweichung zwischen den Modellen höchstens ±${de(sp, 1)} °C. ${unsure ? `Beim Regen sind sie sich in ${unsure} von 24 Stunden uneins.` : 'Beim Regen sind sie sich einig.'}</p>
-      <div class="src">Grundlage: ${Math.max(...n24.map(c => c.n))} Quellen (9 Modelle + DWD MOSMIX), nach Trefferquote der letzten 30 Tage gewichtet</div></div>`;
+      <div class="src">Grundlage: ${Math.max(...n24.map(c => c.n))} Quellen (9 Modelle + DWD MOSMIX), nach Trefferquote der letzten 30 Tage gewichtet</div>${skillHtml(false)}</div>`;
   }
   const tm = S.days.find(d => d.dk === dayKey(Date.now() + 864e5));
   if (tm) h += `<div class="card"><div class="dhead">${icon(tm.kind, 44)}<div><h3 style="margin:0">Morgen, ${dmS(tm.ms)}</h3><div class="mut" style="font-size:14px">${KTXT[tm.kind]} · Regen ${tm.pop != null ? de(tm.pop * 100) + ' %' : '–'} · Böen bis ${de(tm.gust)} km/h</div></div><div class="t">${de(tm.tmax)}°<br><small class="mut">${de(tm.tmin)}°</small></div></div></div>`;
@@ -1181,8 +1232,21 @@ function renderDrone() {
   }
   el.innerHTML = h;
 }
+function skillHtml(full) {
+  const K = S.skill; if (!K || !nn(K.t.app)) return '';
+  const nm = id => MODELS.find(m => m.id === id)?.name || id;
+  const line = (lab, k, fmt, better) => { const x = K[k]; if (!nn(x.app)) return ''; const b = x.best;
+    return `<tr><td><b>${lab}</b></td><td class="app">${fmt(x.app)}</td><td>${fmt(x.mean)}</td><td>${b ? fmt(b[1]) + `<br><small>${esc(nm(b[0]))}</small>` : '–'}</td><td><b>${x.beat} von ${x.of}</b></td></tr>`; };
+  const t = K.t, verdict = t.beat === t.of ? 'genauer als alle Einzelmodelle' : `genauer als ${t.beat} von ${t.of} Einzelmodellen`;
+  if (!full) return `<div class="src">Erfolgskontrolle: Bei der Temperatur war die App in den letzten 14 Tagen ${verdict} (Blindtest).</div>`;
+  return `<div class="card"><h3>Ist die App besser als die Einzelmodelle?</h3>
+    <div class="src" style="margin-top:0">Blindtest: Gewichte gelernt aus Tag 30–15 zurück, geprüft an den letzten 14 Tagen gegen DWD-Messungen. Vorhersagen jeweils 1 Tag im Voraus. DWD MOSMIX ist nicht dabei (kein Rückblick abrufbar).</div>
+    <table class="vt"><thead><tr><th></th><th>App</th><th>Einfacher Mittelwert</th><th>Bestes Einzelmodell</th><th>App besser als</th></tr></thead><tbody>
+    ${line('Temperatur', 't', v => '±' + de(v, 2) + ' °C')}${line('Regen ja/nein', 'p', v => de(v * 100) + ' %')}${line('Sonne pro Tag', 's', v => '±' + de(v, 1) + ' Std.')}</tbody></table>
+    <div class="src">Temperatur und Sonne: durchschnittliche Abweichung (kleiner = besser). Regen: Trefferquote in 3-Stunden-Blöcken (größer = besser). „Einfacher Mittelwert“ = alle Modelle gleich gewichtet, ohne Korrektur.</div></div>`;
+}
 function renderInfo() {
-  const el = $('#v-info'); let h = `<h2>Genauigkeit & Quellen</h2>`;
+  const el = $('#v-info'); let h = `<h2>Genauigkeit & Quellen</h2>${skillHtml(true)}`;
   h += `<div class="card"><h3>So rechnet die App</h3><ol style="margin:6px 0 0;padding-left:20px;font-size:14px">
     <li>Sie holt 9 unabhängige Wettermodelle (DWD, ECMWF, KI-Modell AIFS, UK, Frankreich, Niederlande, Dänemark, USA, Kanada) und die DWD-Stationsprognose MOSMIX.</li>
     <li>Sie vergleicht, was jedes Modell in den letzten 30 Tagen 1, 2 und 3 Tage im Voraus vorhergesagt hat, mit dem, was der DWD wirklich gemessen hat: Temperatur, Böen, Regen und Sonnenscheindauer. Neuere Tage zählen mehr (Gewicht halbiert sich alle 10 Tage).</li>
@@ -1268,7 +1332,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-21-12';
+const APP_V = '2026-12-21-13';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
