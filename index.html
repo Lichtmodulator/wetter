@@ -962,11 +962,16 @@ async function inflate(b64) {
 }
 async function decodeRadar(d) {
   if (!d?.radar?.length) return null;
-  const H = d.bbox[2] - d.bbox[0], W = d.bbox[3] - d.bbox[1];
+  // Bright Sky gibt bbox inklusive Rand an (z. B. 417..717 = 301 Zeilen). Größe deshalb immer gegen die Datenlänge prüfen –
+  // eine falsche Breite verschiebt jede Zeile und macht aus dem Regen schräge Streifen (Fehler bis 21.12.2026).
+  let H = d.bbox[2] - d.bbox[0] + 1, W = d.bbox[3] - d.bbox[1] + 1;
   const frames = await Promise.all(d.radar.map(async r => {
     const st = Date.parse(r.source.split('::')[2] || r.timestamp), ms = Date.parse(r.timestamp);
     return {ms, src: st, fc: ms > st + 60e3, data: await inflate(r.precipitation_5)};
   }));
+  const len = frames[0].data.length;
+  if (W * H !== len) { const q = Math.round(Math.sqrt(len)); if (q * q === len) W = H = q; else throw new Error(`Radar-Raster passt nicht: ${len} Werte für ${W}×${H}`); }
+  if (frames.some(f => f.data.length !== len)) throw new Error('Radar-Bilder unterschiedlich groß');
   return {W, H, frames, geo: d.geometry?.coordinates, pos: d.latlon_position};
 }
 function nowcast(R) {
@@ -1492,7 +1497,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-21-21';
+const APP_V = '2026-12-21-22';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
