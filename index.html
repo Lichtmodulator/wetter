@@ -145,7 +145,7 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 .rtime b{font-size:18px}
 .leg{display:flex;margin-top:8px;border-radius:6px;overflow:hidden;font-size:10px;text-align:center}
 .leg span{flex:1;padding:3px 0;color:#0b1b2b}
-.leaflet-container{font:inherit}
+.leaflet-container{font:inherit}.osm-light{filter:grayscale(.85) brightness(1.04) contrast(.92)}.osm-dark{filter:invert(1) hue-rotate(180deg) grayscale(.85) brightness(.85) contrast(.9)}
 </style>
 <section class="view" id="v-radar" aria-label="Radar">
   <div id="map" role="img" aria-label="Regenradar-Karte"></div>
@@ -663,7 +663,7 @@ function initMap() {
   if (map || !window.L) return;
   const dark = matchMedia('(prefers-color-scheme: dark)').matches;
   map = L.map('map', {zoomControl: false, attributionControl: true}).setView([S.loc.lat, S.loc.lon], 8);
-  L.tileLayer(`https://{s}.basemaps.cartocdn.com/${dark ? 'dark_all' : 'rastertiles/voyager'}/{z}/{x}/{y}{r}.png`, {maxZoom: 12, minZoom: 5, attribution: '© OpenStreetMap-Mitwirkende © CARTO · Radar: DWD'}).addTo(map);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 12, minZoom: 5, className: dark ? 'osm-dark' : 'osm-light', attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende · Radar: DWD'}).addTo(map);
   L.control.zoom({position: 'topright'}).addTo(map); map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
   const RL = L.Layer.extend({
     onAdd(m) { this._m = m; this._c = L.DomUtil.create('canvas', 'leaflet-zoom-hide'); this._c.style.pointerEvents = 'none'; m.getPanes().overlayPane.appendChild(this._c); m.on('moveend zoomend resize', this._reset, this); this._reset(); },
@@ -737,7 +737,7 @@ function droneEval(c) {
   if (nn(c.t)) { if (c.t < -10 || c.t > 40) up(2, `${de(c.t)} °C – außerhalb −10 bis 40 °C`); else if (c.t < 2) up(1, `${de(c.t)} °C – Akkus vorwärmen, kürzere Flugzeit`); else if (c.t > 35) up(1, 'Hitze'); }
   if (nn(c.vis)) { if (c.vis < 1000) up(2, 'Sicht unter 1 km'); else if (c.vis < 3000) up(1, `Sicht ca. ${de(c.vis / 1000, 1)} km`); }
   const kp = kpAt(c.ms); if (nn(kp)) { if (kp >= 7) up(2, `Kp ${de(kp, 1)} – Satellitenortung gestört`); else if (kp >= 5) up(1, `Kp ${de(kp, 1)} – Satellitenortung evtl. ungenau`); }
-  return {lvl, R, night: sunPos(c.ms).el < -6, g, kp};
+  return {lvl, R, night: sunPos(c.ms + 1800e3).el < -0.833, g, kp};
 }
 const LVL = ['Fliegbar', 'Mit Vorsicht', 'Nicht fliegen'];
 function photoDay(day) {
@@ -905,11 +905,11 @@ function renderDrone() {
   let h = errBox() + `<h2>Drohnen-Check</h2><div class="row" style="margin-top:8px">${Object.entries(DRONES).map(([k, d]) => `<button class="chip" data-drone="${k}" aria-pressed="${S.drone === k}">${d.name}</button>`).join('')}</div>`;
   if (!hrs.length) { el.innerHTML = h + '<div class="card">Keine Daten.</div>'; return; }
   const ev = hrs.map(c => ({c, ...droneEval(c)})); const e0 = ev[0], lim = DRONES[S.drone].wind * 3.6;
-  h += `<div class="dstat l${e0.lvl}"><div class="big">${LVL[e0.lvl]}</div><div style="font-size:14px;opacity:.92">Jetzt · Böen ${de(e0.g)} km/h · Wind in 120 m ${de(e0.c.w120)} km/h · ${de(e0.c.t)} °C${e0.night ? ' · dunkel' : ''}</div>${e0.R.length ? `<ul>${e0.R.map(r => `<li>${esc(r[1])}</li>`).join('')}</ul>` : ''}</div>`;
+  h += `<div class="dstat l${e0.lvl}"><div class="big">${LVL[e0.lvl]}${e0.night && e0.lvl < 2 ? ' – aber dunkel' : ''}</div><div style="font-size:14px;opacity:.92">Jetzt · Böen ${de(e0.g)} km/h · Wind in 120 m ${de(e0.c.w120)} km/h · ${de(e0.c.t)} °C${e0.night ? ' · dunkel' : ''}</div>${e0.R.length || e0.night ? `<ul>${e0.R.map(r => `<li>${esc(r[1])}</li>`).join('')}${e0.night ? '<li>Nach Sonnenuntergang: Regeln für Nachtflüge und Beleuchtung beachten</li>' : ''}</ul>` : ''}</div>`;
   let win = null; for (let i = 0; i < ev.length - 1; i++) { if (ev[i].lvl === 0 && !ev[i].night && ev[i + 1].lvl === 0 && !ev[i + 1].night) { let j = i; while (j + 1 < ev.length && ev[j + 1].lvl === 0 && !ev[j + 1].night) j++; win = [ev[i], ev[j]]; break; } }
   h += `<div class="card"><h3>${win ? `Nächstes gutes Flugfenster: ${relDay(win[0].c.ms)} ${hm(win[0].c.ms)}–${hm(win[1].c.ms + HOUR)} Uhr` : 'Kein stabiles Flugfenster (≥ 2 Std. bei Tageslicht) in den nächsten 48 Std.'}</h3>`;
   for (let k = 0; k < 2; k++) { const part = ev.slice(k * 24, k * 24 + 24); if (!part.length) continue; h += `<div style="font-size:12px;font-weight:700;margin-top:10px">${relDay(part[0].c.ms)} ab ${hm(part[0].c.ms)}</div><div class="tl">${part.map(e => `<i class="l${e.lvl}${e.night ? ' n' : ''}" title="${hm(e.c.ms)}: ${LVL[e.lvl]}"></i>`).join('')}</div><div class="tlx">${part.filter((e, i) => i % 3 === 0).map(e => `<span>${hourOf(e.c.ms)}h<br>${de(e.g)}</span>`).join('')}</div>`; }
-  h += `<div class="src">Grün fliegbar · Orange mit Vorsicht · Rot nicht fliegen · blass = Dunkelheit · Zahl = Böen km/h</div></div>`;
+  h += `<div class="src">Grün fliegbar · Orange mit Vorsicht · Rot nicht fliegen · blass = Sonne unter dem Horizont · Zahl = Böen km/h</div></div>`;
   const kpMax = S.kp ? Math.max(...S.kp.filter(k => k.ms > Date.now() - 3 * HOUR && k.ms < Date.now() + 24 * HOUR).map(k => k.kp)) : null;
   h += `<div class="card"><h3>So bewertet die App</h3><div style="font-size:14px">
     <b>${DRONES[S.drone].name}</b>: Herstellerangabe Windwiderstand ${de(DRONES[S.drone].wind, 1)} m/s = ${de(lim)} km/h.<br>
@@ -946,7 +946,7 @@ function renderInfo() {
       <div class="src">±-Wert = durchschnittliche Abweichung der Temperatur. Regen-Treffer = Anteil der 3-Stunden-Blöcke, in denen „Regen ja/nein“ stimmte. KNMI und DMI rechnen nur ca. 2,5 Tage selbst und zählen danach nicht mehr mit.</div></div>`;
   } else h += `<div class="card"><h3>Treffsicherheit</h3><p style="font-size:14px">Für diesen Ort ist gerade kein Rückblick möglich (keine DWD-Station in der Nähe oder Quelle nicht erreichbar). Alle Modelle zählen deshalb gleich.</p></div>`;
   h += `<div class="card"><h3>Datenquellen</h3><ul class="sl">${Object.entries(SRC_NAMES).map(([k, n]) => { const v = S.src[k]; return `<li><span>${v ? (v.ok ? '✅' : '⚠️') : '⏳'}</span><span>${esc(n)}</span><span>${v ? (v.ok ? hm(v.at) + ' Uhr' : esc(v.err)) : 'noch nicht geladen'}</span></li>`; }).join('')}</ul>
-    <div class="src">${S.bs?.mosSt ? `MOSMIX-Station: ${esc(titleCase(S.bs.mosSt.station_name))} (${de(S.bs.mosSt.distance / 1000)} km). ` : ''}Daten: Deutscher Wetterdienst (über Bright Sky, brightsky.dev) · Open-Meteo.com (CC BY 4.0) mit Modellen von DWD, ECMWF, UK Met Office, Météo-France, KNMI, DMI, NOAA, ECCC · NOAA SWPC · Karte © OpenStreetMap-Mitwirkende, © CARTO. Keine Gewähr.</div></div>`;
+    <div class="src">${S.bs?.mosSt ? `MOSMIX-Station: ${esc(titleCase(S.bs.mosSt.station_name))} (${de(S.bs.mosSt.distance / 1000)} km). ` : ''}Daten: Deutscher Wetterdienst (über Bright Sky, brightsky.dev) · Open-Meteo.com (CC BY 4.0) mit Modellen von DWD, ECMWF, UK Met Office, Météo-France, KNMI, DMI, NOAA, ECCC · NOAA SWPC · Karte © OpenStreetMap-Mitwirkende. Keine Gewähr.</div></div>`;
   h += `<div class="card"><h3>Ehrlich gesagt</h3><p style="font-size:14px;margin:6px 0 0">Keine App ist genauer als die Modelle, aus denen sie rechnet. Der Vorteil hier: mehrere Modelle gleichen Einzelfehler aus, die Gewichtung passt sich an deinen Ort an, und du siehst immer, wie sicher eine Vorhersage ist. Ab etwa Tag 7 sind es Tendenzen, keine genauen Werte.</p></div>`;
   el.innerHTML = h;
 }
