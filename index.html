@@ -93,6 +93,11 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 .alert summary{font-weight:700;cursor:pointer;list-style:none}
 .alert p{margin:8px 0 0;font-size:14px}
 .nc h3{font-size:18px}
+.alertc{border-radius:16px;padding:14px;margin-top:12px;background:linear-gradient(160deg,color-mix(in srgb,#ffb000 22%,var(--card)),var(--card) 70%);border:1px solid color-mix(in srgb,#ffb000 40%,transparent)}
+.alertc .aw{margin-top:10px}.alertc .at{font-size:12px;font-weight:700;color:var(--mut);margin-bottom:4px}
+.ai{display:grid;grid-template-columns:52px 36px minmax(0,1fr);gap:8px;align-items:center;width:100%;text-align:left;border:0;background:var(--bg);border-radius:12px;padding:7px 10px;margin-top:4px;cursor:pointer;min-height:52px}
+.ai .ad b{display:block;font-size:15px}.ai .ad small{font-size:12px;color:var(--mut)}
+.ai .am{font-size:13px;line-height:1.35}.ai .am small{font-size:12px;color:var(--mut)}
 .strip{display:flex;gap:4px;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:4px;margin:0 -4px}
 .strip .h{flex:0 0 58px;scroll-snap-align:start;text-align:center;padding:6px 2px;border-radius:12px}
 .strip .h.now{background:var(--bg)}
@@ -286,7 +291,7 @@ const MODELS = [
 const MOS = {id: 'mosmix', name: 'DWD MOSMIX', org: 'Deutscher Wetterdienst (Stationsprognose)', col: '#2b8a3e'};
 const VARMAP = {t: 'temperature_2m', at: 'apparent_temperature', rh: 'relative_humidity_2m', pr: 'precipitation', sn: 'snowfall', wc: 'weather_code', cc: 'cloud_cover', cl: 'cloud_cover_low', cm: 'cloud_cover_mid', ch: 'cloud_cover_high', vis: 'visibility', ws: 'wind_speed_10m', wg: 'wind_gusts_10m', wd: 'wind_direction_10m', w120: 'wind_speed_120m', cape: 'cape', sd: 'sunshine_duration'};
 const ENS = {icon_seamless_eps: {name: 'DWD ICON-EPS', w: .2}, ecmwf_ifs025_ensemble: {name: 'ECMWF ENS', w: .35}, ecmwf_aifs025_ensemble: {name: 'ECMWF AIFS-ENS (KI)', w: .25}, ncep_gefs_seamless: {name: 'NOAA GEFS', w: .2}};
-const SRC_NAMES = {om: 'Open-Meteo: 9 Wettermodelle', prev: 'Open-Meteo: Modell-Rückblick 14 Tage', ens: 'Open-Meteo: Ensembles (173 Läufe)', bs: 'DWD über Bright Sky: Messwerte + MOSMIX', bscur: 'DWD über Bright Sky: aktuelle Messung', alerts: 'DWD-Unwetterwarnungen', nc: 'DWD-Radar am Standort (Nowcast)', radar: 'DWD-Radar Karte', kp: 'NOAA: Kp-Index (Weltraumwetter)'};
+const SRC_NAMES = {om: 'Open-Meteo: 9 Wettermodelle', prev: 'Open-Meteo: Modell-Rückblick 30 Tage', ens: 'Open-Meteo: Ensembles (173 Läufe)', bs: 'DWD über Bright Sky: Messwerte + MOSMIX', bscur: 'DWD über Bright Sky: aktuelle Messung', alerts: 'DWD-Unwetterwarnungen', nc: 'DWD-Radar am Standort (Nowcast)', radar: 'DWD-Radar Karte', kp: 'NOAA: Kp-Index (Weltraumwetter)'};
 
 const S = {
   loc: ls('wx.loc') || DEF_LOC, favs: ls('wx.favs') || [], drone: ls('wx.drone') || 'mavic4', showModels: false,
@@ -408,9 +413,9 @@ function urls() {
   const la = S.loc.lat.toFixed(4), lo = S.loc.lon.toFixed(4), now = Date.now(), M = MODELS.map(m => m.id).join(',');
   return {
     om: `https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=${Object.values(VARMAP).join(',')}&models=${M}&forecast_days=16&past_days=1&timezone=auto&timeformat=unixtime`,
-    prev: `https://previous-runs-api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=temperature_2m_previous_day1,temperature_2m_previous_day2,temperature_2m_previous_day3,wind_gusts_10m_previous_day1,precipitation_previous_day1&models=${M}&past_days=14&forecast_days=1&timeformat=unixtime`,
+    prev: `https://previous-runs-api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=temperature_2m_previous_day1,temperature_2m_previous_day2,temperature_2m_previous_day3,wind_gusts_10m_previous_day1,precipitation_previous_day1,sunshine_duration_previous_day1&models=${M}&past_days=30&forecast_days=1&timeformat=unixtime`,
     ens: `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${la}&longitude=${lo}&hourly=temperature_2m,precipitation,sunshine_duration&models=icon_seamless,ecmwf_ifs025,gfs_seamless,ecmwf_aifs025&forecast_days=15&timezone=auto&timeformat=unixtime`,
-    bs: `https://api.brightsky.dev/weather?lat=${la}&lon=${lo}&date=${encodeURIComponent(isoZ(now - 14 * 864e5))}&last_date=${encodeURIComponent(isoZ(now + 10.5 * 864e5))}`,
+    bs: `https://api.brightsky.dev/weather?lat=${la}&lon=${lo}&date=${encodeURIComponent(isoZ(now - 31 * 864e5))}&last_date=${encodeURIComponent(isoZ(now + 10.5 * 864e5))}`,
     bscur: `https://api.brightsky.dev/current_weather?lat=${la}&lon=${lo}`,
     alerts: `https://api.brightsky.dev/alerts?lat=${la}&lon=${lo}`,
     nc: `https://api.brightsky.dev/radar?lat=${la}&lon=${lo}&distance=6000&date=${encodeURIComponent(isoZ(now - 20 * 60e3))}&last_date=${encodeURIComponent(isoZ(now + 130 * 60e3))}`,
@@ -444,7 +449,8 @@ async function loadAll() {
   const ens = await getJSON(u.ens, 'ens', 30000);
   if (tok !== S.loc.lat + ',' + S.loc.lon) return;
   try { S.ens = ens ? processEns(ens) : null; } catch (e) { console.error(e); S.ens = null; }
-  render14(); renderInfo();
+  render14(); renderInfo(); renderDrone();
+  const an = $('#alertNow'); if (an) an.innerHTML = alertHtml(true);
   if (view() === 'radar') loadRadar();
 }
 
@@ -466,38 +472,53 @@ function processOM(d) {
 }
 function processBS(d) {
   const type = Object.fromEntries((d.sources || []).map(s => [s.id, s.observation_type]));
-  const obs = new Map(), mos = new Map();
+  const obs = new Map(), mos = new Map(), sunSrcCnt = {};
   for (const w of d.weather || []) {
     const h = Math.round(Date.parse(w.timestamp) / HOUR);
     const r = {t: w.temperature, pr: w.precipitation, wg: w.wind_gust_speed, ws: w.wind_speed, wd: w.wind_direction, cc: w.cloud_cover, vis: w.visibility, pop: w.precipitation_probability, cond: w.condition, sun: w.sunshine};
     (type[w.source_id] === 'forecast' ? mos : obs).set(h, r);
+    if (type[w.source_id] !== 'forecast' && nn(w.sunshine)) { const sid = w.fallback_source_ids?.sunshine ?? w.source_id; sunSrcCnt[sid] = (sunSrcCnt[sid] || 0) + 1; }
   }
   const srcs = d.sources || [];
-  return {obs, mos, mosSt: srcs.find(s => s.observation_type === 'forecast'), obsSt: srcs.find(s => s.observation_type === 'historical') || srcs.find(s => s.observation_type !== 'forecast')};
+  const sunId = Object.entries(sunSrcCnt).sort((a, b) => b[1] - a[1])[0]?.[0];
+  return {obs, mos, sunSt: srcs.find(s => String(s.id) === sunId), mosSt: srcs.find(s => s.observation_type === 'forecast'), obsSt: srcs.find(s => s.observation_type === 'historical') || srcs.find(s => s.observation_type !== 'forecast')};
 }
 function verify(prev, bs) {
+  // Vergleicht die Vorhersagen der letzten 30 Tage (1, 2, 3 Tage im Voraus) mit DWD-Messungen.
+  // Neuere Tage zählen mehr: Gewicht halbiert sich alle 10 Tage.
   if (!prev || !bs || !prev.hourly) return null;
-  const T = prev.hourly.time.map(t => t * 1000), nowH = Math.floor(Date.now() / HOUR), H = prev.hourly, res = {};
+  const T = prev.hourly.time.map(t => t * 1000), now = Date.now(), nowH = Math.floor(now / HOUR), H = prev.hourly, res = {};
+  const age = ms => 0.5 ** ((now - ms) / 864e5 / 10);
   const ob = (i) => { const h = Math.round(T[i] / HOUR); return h < nowH ? bs.obs.get(h) : null; };
+  const today = dayKey(now);
   for (const m of MODELS) {
     const r = {};
     for (const L of [1, 2, 3]) {
       const a = H[`temperature_2m_previous_day${L}_${m.id}`]; if (!a) continue;
-      let n = 0, ae = 0, b = 0;
-      a.forEach((v, i) => { const o = ob(i); if (!o || !nn(o.t) || !nn(v)) return; const e = v - o.t; n++; ae += Math.abs(e); b += e; });
-      if (n >= 24) r['t' + L] = {n, mae: ae / n, bias: b / n};
+      let n = 0, W = 0, ae = 0, b = 0;
+      a.forEach((v, i) => { const o = ob(i); if (!o || !nn(o.t) || !nn(v)) return; const e = v - o.t, w = age(T[i]); n++; W += w; ae += w * Math.abs(e); b += w * e; });
+      if (n >= 24) r['t' + L] = {n, mae: ae / W, bias: b / W};
     }
     const g = H[`wind_gusts_10m_previous_day1_${m.id}`];
-    if (g) { let n = 0, ae = 0, b = 0; g.forEach((v, i) => { const o = ob(i); if (!o || !nn(o.wg) || !nn(v)) return; n++; ae += Math.abs(v - o.wg); b += v - o.wg; }); if (n >= 24) r.g = {n, mae: ae / n, bias: b / n}; }
+    if (g) { let n = 0, W = 0, ae = 0, b = 0; g.forEach((v, i) => { const o = ob(i); if (!o || !nn(o.wg) || !nn(v)) return; const w = age(T[i]); n++; W += w; ae += w * Math.abs(v - o.wg); b += w * (v - o.wg); }); if (n >= 24) r.g = {n, mae: ae / W, bias: b / W}; }
     const p = H[`precipitation_previous_day1_${m.id}`];
     if (p) {
-      let n = 0, hit = 0, ae = 0;
+      let n = 0, W = 0, hit = 0, ae = 0;
       for (let i = 0; i + 2 < T.length; i += 3) {
         let fo = 0, oo = 0, ok = true;
         for (let k = 0; k < 3; k++) { const o = ob(i + k); if (!o || !nn(o.pr) || !nn(p[i + k])) { ok = false; break; } fo += p[i + k]; oo += o.pr; }
-        if (!ok) continue; n++; if ((fo >= .2) === (oo >= .2)) hit++; ae += Math.abs(fo - oo);
+        if (!ok) continue; const w = age(T[i]); n++; W += w; if ((fo >= .2) === (oo >= .2)) hit += w; ae += w * Math.abs(fo - oo);
       }
-      if (n >= 16) r.p = {n, acc: hit / n, mae: ae / n};
+      if (n >= 16) r.p = {n, acc: hit / W, mae: ae / W};
+    }
+    const sd = H[`sunshine_duration_previous_day1_${m.id}`];
+    if (sd) {
+      const days = new Map();
+      sd.forEach((v, i) => { const h = Math.round(T[i] / HOUR); if (h >= nowH) return; const o = bs.obs.get(h); const dk = slotMeta(h).dk; if (dk >= today) return;
+        let e = days.get(dk); if (!e) { e = {f: 0, o: 0, n: 0, ms: T[i]}; days.set(dk, e); } if (nn(v) && o && nn(o.sun)) { e.f += v / 60; e.o += o.sun; e.n++; } });
+      let n = 0, W = 0, ae = 0, b = 0;
+      for (const e of days.values()) { if (e.n < 22) continue; const err = (e.f - e.o) / 60, w = age(e.ms); n++; W += w; ae += w * Math.abs(err); b += w * err; }
+      if (n >= 7) r.s = {n, mae: ae / W, bias: b / W};
     }
     res[m.id] = r;
   }
@@ -506,9 +527,9 @@ function verify(prev, bs) {
 function makeWeights(ver) {
   if (!ver) return null;
   const ids = MODELS.map(m => m.id), W = {}, eq = 1 / ids.length;
-  for (const key of ['t1', 't2', 't3', 'g', 'p']) {
+  for (const key of ['t1', 't2', 't3', 'g', 'p', 's']) {
     const raw = {};
-    for (const id of ids) { const v = ver[id]?.[key]; if (!v) continue; raw[id] = key === 'p' ? 1 / ((1 - v.acc) + .05) : 1 / (v.mae * v.mae + .1); }
+    for (const id of ids) { const v = ver[id]?.[key]; if (!v) continue; raw[id] = key === 'p' ? 1 / ((1 - v.acc) + .05) : key === 's' ? 1 / (v.mae * v.mae + .25) : 1 / (v.mae * v.mae + .1); }
     const vals = Object.values(raw); const sum = vals.reduce((a, b) => a + b, 0);
     const med = vals.length ? median(vals.map(v => v / sum)) : eq; const out = {};
     for (const id of ids) out[id] = .5 * (raw[id] != null ? raw[id] / sum : med) + .5 * eq;
@@ -522,7 +543,7 @@ function wOf(key, id, ahead) {
   let w = S.W[key][id]; const f = clamp((ahead - 96) / 72, 0, 1);
   return w * (1 - f) + f / MODELS.length;
 }
-function wMos(key) { if (!S.W) return 1; const v = Object.values(S.W[key]); return key === 'p' ? median(v) : Math.max(...v); }
+function wMos(key) { if (!S.W) return 1; const v = Object.values(S.W[key]); return key === 'p' || key === 's' ? median(v) : Math.max(...v); }
 
 function consensus() {
   const nowH = Math.floor(Date.now() / HOUR); const hs = new Set();
@@ -536,10 +557,10 @@ function consHour(h, ahead) {
     const M = S.om.models[m.id]; if (!nn(M.t[i])) continue;
     let t = M.t[i]; const b = S.ver?.[m.id]?.[lk]?.bias;
     if (nn(b) && ahead >= 0) t -= .5 * clamp(b, -3, 3) * clamp((168 - ahead) / 96, 0, 1);
-    mem.push({id: m.id, w: wOf(lk, m.id, ahead), wg: wOf('g', m.id, ahead), wp: wOf('p', m.id, ahead), t, at: M.at[i], rh: M.rh[i], pr: M.pr[i], sn: M.sn[i], wc: M.wc[i], cc: M.cc[i], cl: M.cl[i], cm: M.cm[i], ch: M.ch[i], vis: M.vis[i], ws: M.ws[i], gust: M.wg[i], wd: M.wd[i], w120: M.w120[i], cape: M.cape[i], sd: M.sd[i]});
+    mem.push({id: m.id, w: wOf(lk, m.id, ahead), wg: wOf('g', m.id, ahead), wp: wOf('p', m.id, ahead), ws: wOf('s', m.id, ahead), t, at: M.at[i], rh: M.rh[i], pr: M.pr[i], sn: M.sn[i], wc: M.wc[i], cc: M.cc[i], cl: M.cl[i], cm: M.cm[i], ch: M.ch[i], vis: M.vis[i], ws: M.ws[i], gust: M.wg[i], wd: M.wd[i], w120: M.w120[i], cape: M.cape[i], sd: M.sd[i]});
   }
   const mo = S.bs?.mos.get(h);
-  if (mo && nn(mo.t) && ahead >= 0) mem.push({id: 'mosmix', w: wMos(lk), wg: wMos('g'), wp: wMos('p'), t: mo.t, pr: mo.pr, pop: mo.pop, cc: mo.cc, vis: mo.vis, ws: mo.ws, gust: mo.wg, wd: mo.wd, sd: nn(mo.sun) ? mo.sun * 60 : null});
+  if (mo && nn(mo.t) && ahead >= 0) mem.push({id: 'mosmix', w: wMos(lk), wg: wMos('g'), wp: wMos('p'), ws: wMos('s'), t: mo.t, pr: mo.pr, pop: mo.pop, cc: mo.cc, vis: mo.vis, ws: mo.ws, gust: mo.wg, wd: mo.wd, sd: nn(mo.sun) ? mo.sun * 60 : null});
   if (!mem.length) return null;
   const avg = (k, wk = 'w') => { let s = 0, sw = 0; for (const m of mem) { const v = m[k]; if (!nn(v)) continue; s += m[wk] * v; sw += m[wk]; } return sw ? s / sw : null; };
   const share = (fn, wk = 'w') => { let s = 0, sw = 0; for (const m of mem) { const v = fn(m); if (v == null) continue; s += m[wk] * v; sw += m[wk]; } return sw ? s / sw : 0; };
@@ -551,7 +572,7 @@ function consHour(h, ahead) {
     h, ms: h * HOUR, ahead, n: mem.length, t, spread: Math.sqrt(sv / sw), tmin: Math.min(...ts), tmax: Math.max(...ts),
     at: avg('at'), rh: avg('rh'), pr: avg('pr', 'wp'), sn: avg('sn', 'wp'),
     pop: share(m => nn(m.pop) ? m.pop / 100 : nn(m.pr) ? (m.pr >= .1 ? 1 : 0) : null, 'wp'),
-    sd: avg('sd', 'wp'), cc: avg('cc'), cl: avg('cl'), cm: avg('cm'), ch: avg('ch'), ws: avg('ws', 'wg'), gust: avg('gust', 'wg'),
+    sd: avg('sd', 'ws'), cc: avg('cc'), cl: avg('cl'), cm: avg('cm'), ch: avg('ch'), ws: avg('ws', 'wg'), gust: avg('gust', 'wg'),
     g80: wpct(mem.map(m => m.gust), mem.map(m => m.wg), .8), w120: avg('w120', 'wg'),
     wd: (x || y) ? (Math.atan2(x, y) * 180 / Math.PI + 360) % 360 : null,
     vis: wpct(mem.map(m => m.vis), mem.map(m => m.w), .5),
@@ -618,7 +639,8 @@ function segAgg(members, slots) {
     let n = 0, sunny = 0, nr = 0, sum = 0;
     for (const x of slots) { const p = m.pr(x); if (nn(p)) { nr++; sum += p; } }
     for (const x of lightSlots) { const v = m.sd(x); if (!nn(v)) continue; n++; if (v >= SUNNY_S) sunny++; }
-    if (lightSlots.length && n >= Math.ceil(lightSlots.length * .6)) { sw += m.w; ss += m.w * sunny / n; }
+    const wsun = m.ws ?? m.w;
+    if (lightSlots.length && n >= Math.ceil(lightSlots.length * .6)) { sw += wsun; ss += wsun * sunny / n; }
     if (slots.length && nr >= Math.ceil(slots.length * .6)) { rw += m.w; rr += m.w * (sum >= .2 ? 1 : 0); }
   }
   return {light: lightSlots.length > 0, sun: sw ? ss / sw : null, rain: rw ? rr / rw : null, n: Math.max(sw ? 1 : 0, 0)};
@@ -636,14 +658,14 @@ function segsDet(dk) {
   const res = SEGS.map(sg => {
     const slots = slotsFor(dk, sg, list); if (!slots.length) return {name: sg.name, missing: true};
     const ahead = Math.max(0, slots[0].h - nowH);
-    const mem = MODELS.map(m => { const M = S.om.models[m.id]; return {w: wOf('p', m.id, ahead), sd: x => M.sd[x.i], pr: x => M.pr[x.i]}; });
-    if (S.bs) mem.push({w: wMos('p'), sd: x => { const r = S.bs.mos.get(x.h); return r && nn(r.sun) ? r.sun * 60 : null; }, pr: x => { const r = S.bs.mos.get(x.h); return r ? r.pr : null; }});
+    const mem = MODELS.map(m => { const M = S.om.models[m.id]; return {w: wOf('p', m.id, ahead), ws: wOf('s', m.id, ahead), sd: x => M.sd[x.i], pr: x => M.pr[x.i]}; });
+    if (S.bs) mem.push({w: wMos('p'), ws: wMos('s'), sd: x => { const r = S.bs.mos.get(x.h); return r && nn(r.sun) ? r.sun * 60 : null; }, pr: x => { const r = S.bs.mos.get(x.h); return r ? r.pr : null; }});
     const ccs = slots.map(x => S.cmap?.get(x.h)?.cc).filter(nn);
     return {name: sg.name, past: slots.every(x => x.past), cc: ccs.length ? ccs.reduce((p, q) => p + q, 0) / ccs.length : null, ...segAgg(mem, slots)};
   });
   // Sonnenstunden gesamt (gewichtetes Mittel der Modelle)
   let sw = 0, sh = 0;
-  for (const m of MODELS) { const M = S.om.models[m.id]; let s = 0, n = 0; for (const [h, i] of S.om.idx) { if (slotMeta(h).dk !== dk) continue; if (!nn(M.sd[i])) continue; n++; s += M.sd[i]; } if (n >= 20) { const w = wOf('p', m.id, 0); sw += w; sh += w * s / 3600; } }
+  for (const m of MODELS) { const M = S.om.models[m.id]; let s = 0, n = 0; for (const [h, i] of S.om.idx) { if (slotMeta(h).dk !== dk) continue; if (!nn(M.sd[i])) continue; n++; s += M.sd[i]; } if (n >= 20) { const w = wOf('s', m.id, 0); sw += w; sh += w * s / 3600; } }
   return {segs: res, sunH: sw ? sh / sw : null};
 }
 function segBest(segs) {
@@ -672,15 +694,15 @@ function blockStats(dk, a, b, src) {
   let mem;
   if (E) mem = E.members.map(m => ({w: ENS[m.model].w / E.cnt[m.model], sd: x => E.H[m.sk]?.[x.i], pr: x => E.H[m.pk]?.[x.i], t: x => E.H[m.tk]?.[x.i]}));
   else {
-    mem = S.om ? MODELS.map(m => { const M = S.om.models[m.id]; return {w: wOf('p', m.id, ahead), sd: x => M.sd[x.i], pr: x => M.pr[x.i]}; }) : [];
-    if (S.bs) mem.push({w: wMos('p'), sd: x => { const r = S.bs.mos.get(x.h); return r && nn(r.sun) ? r.sun * 60 : null; }, pr: x => { const r = S.bs.mos.get(x.h); return r ? r.pr : null; }});
+    mem = S.om ? MODELS.map(m => { const M = S.om.models[m.id]; return {w: wOf('p', m.id, ahead), ws: wOf('s', m.id, ahead), sd: x => M.sd[x.i], pr: x => M.pr[x.i]}; }) : [];
+    if (S.bs) mem.push({w: wMos('p'), ws: wMos('s'), sd: x => { const r = S.bs.mos.get(x.h); return r && nn(r.sun) ? r.sun * 60 : null; }, pr: x => { const r = S.bs.mos.get(x.h); return r ? r.pr : null; }});
   }
   const ag = segAgg(mem, slots);
   let sw = 0, sm = 0, pw = 0, pm = 0;
   for (const m of mem) {
     let n = 0, s2 = 0, nr = 0, r = 0;
     for (const x of slots) { const v = m.sd(x); if (nn(v)) { n++; s2 += v; } const p = m.pr(x); if (nn(p)) { nr++; r += p; } }
-    if (n >= Math.ceil(slots.length * .6)) { sw += m.w; sm += m.w * s2 / n * slots.length / 60; }
+    if (n >= Math.ceil(slots.length * .6)) { const wsun = m.ws ?? m.w; sw += wsun; sm += wsun * s2 / n * slots.length / 60; }
     if (nr >= Math.ceil(slots.length * .6)) { pw += m.w; pm += m.w * r / nr * slots.length; }
   }
   const cs = slots.map(x => S.cmap?.get(x.h)).filter(Boolean);
@@ -717,6 +739,51 @@ function dayDetail(dk, sd, far, src) {
   h += `<div class="src">${src === 'ens' ? 'Sonne, Regen und Temperatur aus 173 Ensemble-Läufen, Wind aus den Einzelmodellen. ' : 'Aus 9 Modellen + DWD MOSMIX. '}${far ? 'Ab hier nur Tendenz. ' : ''}Werte sind Durchschnitte über alle Läufe: Stehen Sonne <i>und</i> Regen da, sind sich die Modelle uneinig → wechselhaft (Symbol mit Sonne und Regen). Sonne = erwartete Sonnenminuten im Block · Regen = Chance auf mind. 0,2 mm und erwartete Menge · Gesamt ${de(mmSum, 1)} mm</div>`;
   return `<div class="dd">${h}</div>`;
 }
+// ---- Shooting-Alert: beste Sonnentage diese und nächste Woche ----
+function dayList14() {
+  const set = new Set(S.days.map(d => d.dk)); (S.ens || []).forEach(e => set.add(e.dk));
+  return [...set].sort().slice(0, 14);
+}
+function photoScore(dk, i) {
+  const src = i >= 3 && S.ens?.raw ? 'ens' : 'det', now = Date.now();
+  const bl = []; for (let a = 0; a < 24; a += 3) { const b = blockStats(dk, a, a + 3, src); if (b && b.lightN > 0 && b.endMs > now) bl.push({a, ...b}); }
+  if (!bl.length) return null;
+  const lightH = bl.reduce((p, b) => p + b.lightN, 0), sunH = bl.reduce((p, b) => p + (nn(b.sunMin) ? b.sunMin : 0), 0) / 60;
+  const rain = bl.reduce((p, b) => p + (b.rain || 0) * b.lightN, 0) / lightH;
+  const frac = clamp(sunH / lightH, 0, 1), score = frac * (1 - .6 * rain);
+  const best = bl.reduce((x, b) => { const v = (nn(b.sunMin) ? b.sunMin / (b.lightN * 60) : 0) - .5 * (b.rain || 0); return !x || v > x.v ? {b, v} : x; }, null).b;
+  const det = S.days.find(d => d.dk === dk), en = (S.ens || []).find(e => e.dk === dk);
+  const conf = src === 'det' ? det?.conf : en?.conf;
+  const rating = score >= .45 ? 3 : score >= .28 ? 2 : score >= .15 ? 1 : 0;
+  return {dk, i, src, sunH, lightH, frac, rain, score, best, conf, rating, kind: best?.kind};
+}
+const RATE = [['kaum Sonne', 'b-mut'], ['mäßig', 'b-warn'], ['gut', 'b-ok'], ['sehr gut', 'b-ok']];
+function shootAlert() {
+  const days = dayList14(); if (!days.length) return null;
+  const today = dayKey(Date.now()), wd = dk => { const [y, m, d] = dk.split('-').map(Number); return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; };
+  const sc = days.map((dk, i) => photoScore(dk, i)).filter(Boolean);
+  const endThis = (() => { const [y, m, d] = today.split('-').map(Number); const t = Date.UTC(y, m - 1, d) + (6 - wd(today)) * 864e5; return new Date(t).toISOString().slice(0, 10); })();
+  const endNext = (() => { const [y, m, d] = endThis.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d) + 7 * 864e5).toISOString().slice(0, 10); })();
+  const pick = arr => arr.slice().sort((a, b) => b.score - a.score).slice(0, 2).filter((x, k) => k === 0 || x.rating >= 1);
+  return {thisW: pick(sc.filter(x => x.dk <= endThis)), nextW: pick(sc.filter(x => x.dk > endThis && x.dk <= endNext)), all: sc};
+}
+function alertHtml(compact) {
+  const A = shootAlert(); if (!A) return '';
+  const item = x => {
+    const ms = Date.UTC(...x.dk.split('-').map((v, k) => k === 1 ? v - 1 : +v)) + 12 * HOUR;
+    const rng = x.best ? segRange({a: x.best.a, b: x.best.a + 3}, x.dk) : '';
+    return `<button class="ai" data-day="${x.dk}"><span class="ad"><b>${relDayS(x.dk)}</b><small>${dmS(ms)}</small></span>${icon(x.kind || 'cloudy', 34)}
+      <span class="am"><span class="badge ${RATE[x.rating][1]}">${RATE[x.rating][0]}</span>${x.rating >= 1 && rng ? ` <b>${rng}</b>` : ''}<br>
+      <small>☀ ca. ${de(x.sunH, 1)} Std. von ${de(x.lightH)} · Regen ${de(x.rain * 100)} %${x.i >= 7 ? ' · Tendenz' : x.conf != null ? ' · Sicherheit ' + CONF[x.conf][0] : ''}</small></span></button>`;
+  };
+  const sec = (t, arr) => `<div class="aw"><div class="at">${t}</div>${arr.length ? (arr[0].rating === 0 ? `<div class="mut" style="font-size:13px;margin:2px 0 4px">Kein guter Sonnentag in Sicht – am ehesten:</div>` : '') + arr.map(item).join('') : '<div class="mut" style="font-size:13px">Keine Daten</div>'}</div>`;
+  const top = A.all.filter(x => x.i < 7).sort((a, b) => b.score - a.score)[0];
+  const head = top && top.rating >= 2 ? `Top-Tag: ${relDayS(top.dk)}${top.best ? ', ' + segRange({a: top.best.a, b: top.best.a + 3}, top.dk) : ''}` : 'Beste Sonnentage';
+  return `<div class="alertc"><div class="row" style="justify-content:space-between;align-items:flex-start"><h3 style="margin:0">📸 Shooting-Alert</h3><span class="mut" style="font-size:12px">${esc(head)}</span></div>
+    ${sec('Diese Woche', A.thisW)}${sec('Nächste Woche', A.nextW)}
+    ${compact ? '' : '<div class="src">Bewertung: Anteil der Tageslichtstunden mit Sonne, abgezogen das Regenrisiko. Zeit = sonnigster 3-Stunden-Block. Tag antippen für Details.</div>'}</div>`;
+}
+function relDayS(dk) { const t = dayKey(Date.now()); if (dk === t) return 'Heute'; if (dk === dayKey(Date.now() + 864e5)) return 'Morgen'; const [y, m, d] = dk.split('-').map(Number); return ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]; }
 function segRange(sg, dk) {
   // Uhrzeit des Abschnitts; bei Tageslicht begrenzt auf Sonnenauf- und -untergang
   const ev = sunDay(dk); let a = sg.a, b = sg.b;
@@ -971,6 +1038,7 @@ function renderNow() {
   if (S.alerts && S.alerts.length) {
     for (const a of S.alerts) h += `<details class="alert ${esc(a.severity || 'minor')}"><summary>⚠︎ ${esc(a.headline_de || a.event_de || 'Wetterwarnung')}</summary><p>${esc(a.description_de || '')}</p>${a.instruction_de ? `<p><b>Hinweis:</b> ${esc(a.instruction_de)}</p>` : ''}<p style="font-size:12px">Gültig ${a.onset ? hm(Date.parse(a.onset)) + ' Uhr ' + dmS(Date.parse(a.onset)) : ''} bis ${a.expires ? hm(Date.parse(a.expires)) + ' Uhr ' + dmS(Date.parse(a.expires)) : 'auf Weiteres'} · Quelle: DWD</p></details>`;
   } else if (S.alerts) h += `<div class="src" style="margin-top:10px">✓ Keine DWD-Warnung für ${esc(S.alertLoc?.name || 'diesen Ort')}</div>`;
+  h += `<div id="alertNow">${alertHtml(true)}</div>`;
   if (S.nc) {
     const nc = S.nc, W = 340, Hh = 64, pts = nc.pts, t0 = pts[0].ms, t1 = pts[pts.length - 1].ms, now = Date.now();
     const X = ms => 4 + (ms - t0) / (t1 - t0) * (W - 8), bw = Math.max(2, (W - 8) / pts.length - 1.5);
@@ -989,7 +1057,7 @@ function renderNow() {
     const lvl = sp < 1.2 && unsure < 4 ? 2 : sp < 2.5 && unsure < 10 ? 1 : 0;
     h += `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Wie einig sind sich die Modelle?</h3>${confB(lvl)}</div>
       <p style="margin:8px 0 0;font-size:14px">Temperatur: Abweichung zwischen den Modellen höchstens ±${de(sp, 1)} °C. ${unsure ? `Beim Regen sind sie sich in ${unsure} von 24 Stunden uneins.` : 'Beim Regen sind sie sich einig.'}</p>
-      <div class="src">Grundlage: ${Math.max(...n24.map(c => c.n))} Quellen (9 Modelle + DWD MOSMIX), nach Trefferquote der letzten 14 Tage gewichtet</div></div>`;
+      <div class="src">Grundlage: ${Math.max(...n24.map(c => c.n))} Quellen (9 Modelle + DWD MOSMIX), nach Trefferquote der letzten 30 Tage gewichtet</div></div>`;
   }
   const tm = S.days.find(d => d.dk === dayKey(Date.now() + 864e5));
   if (tm) h += `<div class="card"><div class="dhead">${icon(tm.kind, 44)}<div><h3 style="margin:0">Morgen, ${dmS(tm.ms)}</h3><div class="mut" style="font-size:14px">${KTXT[tm.kind]} · Regen ${tm.pop != null ? de(tm.pop * 100) + ' %' : '–'} · Böen bis ${de(tm.gust)} km/h</div></div><div class="t">${de(tm.tmax)}°<br><small class="mut">${de(tm.tmin)}°</small></div></div></div>`;
@@ -1059,7 +1127,7 @@ function render14() {
     if (i === 7) h += `<div class="sep">Ab hier nur Tendenz</div>`;
     const u = nn(r.tmin[0]) && nn(r.tmax[2]) ? `<i class="u" style="left:${P(r.tmin[0])}%;width:${(P(r.tmax[2]) - P(r.tmin[0])).toFixed(1)}%"></i>` : '';
     const col = r.conf == null ? 'var(--cloud2)' : ['var(--bad)', 'var(--warn)', 'var(--ok)'][r.conf];
-    h += `<details class="r14"><summary><div class="d">${i === 0 && dayKey(Date.now()) === r.dk ? 'Heute' : wdS(r.ms)}<small>${dmS(r.ms)}</small></div>${icon(r.kind, 32)}<div class="pp">${r.pop != null && r.pop >= .1 ? de(r.pop * 100) + '%' : ''}</div>
+    h += `<details class="r14" data-dk="${r.dk}"><summary><div class="d">${i === 0 && dayKey(Date.now()) === r.dk ? 'Heute' : wdS(r.ms)}<small>${dmS(r.ms)}</small></div>${icon(r.kind, 32)}<div class="pp">${r.pop != null && r.pop >= .1 ? de(r.pop * 100) + '%' : ''}</div>
       <div class="rng"><span class="lo">${de(r.tmin[1])}°</span><div class="bar">${u}<i class="c" style="left:${P(r.tmin[1])}%;width:${Math.max(2, P(r.tmax[1]) - P(r.tmin[1])).toFixed(1)}%"></i></div><span class="hi2">${de(r.tmax[1])}°</span></div>
       <span class="cdot" style="background:${col}" title="Sicherheit"></span>${segHtml(r.sd, r.dk)}</summary>
       <div class="more">${dayDetail(r.dk, r.sd, i >= 7, r.src)}${KTXT[r.kind]} · Regenwahrscheinlichkeit (≥ 0,5 mm) ${r.pop != null ? de(r.pop * 100) + ' %' : '–'} · Menge ${r.ens ? `wahrscheinlich ${de(r.ens.p50, 1)} mm, im ungünstigen Fall ${de(r.ens.p90, 1)} mm` : de(r.pr, 1) + ' mm'}<br>
@@ -1087,7 +1155,8 @@ function renderDrone() {
     Rot: Böen über ${de(.85 * lim)} km/h (85 %), Wind in 120 m über ${de(.8 * lim)} km/h, Regenrisiko ab 50 %, Gewitter, Sicht unter 1 km oder Temperatur außerhalb −10 bis 40 °C.<br>
     Böen = Wert, den 80 % der Modelle nicht überschreiten (vorsichtig gerechnet). Kp-Index nächste 24 Std.: <b>${de(kpMax, 1)}</b>${nn(kpMax) && kpMax >= 5 ? ' – Satellitenortung kann ungenau sein' : ' – unkritisch'}.</div>
     <div class="src">Faustregeln der App, keine amtliche Freigabe. Luftraum, Flugverbotszonen und Kontrollzonen (z. B. Flughafen Düsseldorf) prüfst du auf <a href="https://maptool-dipul.dfs.de/" target="_blank" rel="noopener">dipul.de</a> (maptool-dipul.dfs.de). Die Verantwortung bleibt beim Fernpiloten.</div></div>`;
-  h += `<h2>Foto-Check</h2><div class="src" style="margin-top:0">Goldene Stunde: Sonne zwischen −4° und 6° · Blaue Stunde: −6° bis −4° · Himmel: tiefe Wolken zählen am stärksten</div>`;
+  h += `<h2>Foto-Check</h2>${alertHtml(false)}`;
+  h += `<div class="src" style="margin-top:0">Goldene Stunde: Sonne zwischen −4° und 6° · Blaue Stunde: −6° bis −4° · Himmel: tiefe Wolken zählen am stärksten</div>`;
   for (const d of S.days.slice(0, 3)) {
     const p = photoDay(d), e = p.ev, T = t => t ? hm(t) : '–';
     const twTxt = p.tw == null ? '' : `<div style="font-size:14px;margin-top:8px">Dämmerungsaufnahme am Abend (blaue Stunde ${T(e.glDown)}–${T(e.bDown)}): <b>${['eher schlecht', 'mäßig', 'gut'][p.tw]}</b></div>`;
@@ -1103,17 +1172,17 @@ function renderInfo() {
   const el = $('#v-info'); let h = `<h2>Genauigkeit & Quellen</h2>`;
   h += `<div class="card"><h3>So rechnet die App</h3><ol style="margin:6px 0 0;padding-left:20px;font-size:14px">
     <li>Sie holt 9 unabhängige Wettermodelle (DWD, ECMWF, KI-Modell AIFS, UK, Frankreich, Niederlande, Dänemark, USA, Kanada) und die DWD-Stationsprognose MOSMIX.</li>
-    <li>Sie vergleicht, was jedes Modell in den letzten 14 Tagen 1, 2 und 3 Tage im Voraus vorhergesagt hat, mit dem, was die nächste DWD-Station wirklich gemessen hat.</li>
-    <li>Modelle, die hier zuletzt genauer lagen, zählen mehr (zur Hälfte nach Trefferquote, zur Hälfte gleich verteilt, damit kein Ausreißer dominiert). Systematische Abweichungen bei der Temperatur werden zur Hälfte herausgerechnet.</li>
+    <li>Sie vergleicht, was jedes Modell in den letzten 30 Tagen 1, 2 und 3 Tage im Voraus vorhergesagt hat, mit dem, was der DWD wirklich gemessen hat: Temperatur, Böen, Regen und Sonnenscheindauer. Neuere Tage zählen mehr (Gewicht halbiert sich alle 10 Tage).</li>
+    <li>Modelle, die hier zuletzt genauer lagen, zählen mehr – getrennt für Temperatur, Böen, Regen und Sonne (zur Hälfte nach Trefferquote, zur Hälfte gleich verteilt, damit kein Ausreißer dominiert). Systematische Abweichungen bei der Temperatur werden zur Hälfte herausgerechnet. Das passiert bei jedem Öffnen neu.</li>
     <li>Für die nächsten 2 Stunden gilt das DWD-Radar, für Tag 4–14 die Ensembles (173 leicht variierte Läufe) mit ihrer Bandbreite.</li></ol></div>`;
   if (S.ver && S.W) {
     const st = S.bs?.obsSt;
     const rows = MODELS.map(m => ({m, v: S.ver[m.id] || {}, w: S.W.t1[m.id]})).sort((a, b) => b.w - a.w); const wmax = Math.max(...rows.map(r => r.w));
-    h += `<div class="card"><h3>Treffsicherheit hier, letzte 14 Tage</h3><div class="src" style="margin-top:0">Vergleich mit DWD-Messungen${st ? ` (Station ${esc(titleCase(st.station_name))}, ${de(st.distance / 1000)} km)` : ''}</div>
-      <table class="vt"><thead><tr><th>Modell</th><th>Temp.-Fehler 1 Tag vorher</th><th>3 Tage vorher</th><th>Regen-Treffer</th><th>Gewicht</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td><b>${esc(r.m.name)}</b><br><small>${esc(r.m.org)}</small><span class="wb" style="width:${(r.w / wmax * 100).toFixed(0)}%;background:${r.m.col}"></span></td><td>${r.v.t1 ? '±' + de(r.v.t1.mae, 1) + ' °C' : '–'}${r.v.t1 ? `<br><small>${r.v.t1.bias > 0 ? 'zu warm' : 'zu kalt'} ${de(Math.abs(r.v.t1.bias), 1)}</small>` : ''}</td><td>${r.v.t3 ? '±' + de(r.v.t3.mae, 1) + ' °C' : '–'}</td><td>${r.v.p ? de(r.v.p.acc * 100) + ' %' : '–'}</td><td>${de(r.w * 100)} %</td></tr>`).join('')}
+    h += `<div class="card"><h3>Treffsicherheit hier, letzte 30 Tage</h3><div class="src" style="margin-top:0">Vergleich mit DWD-Messungen${st ? ` (Station ${esc(titleCase(st.station_name))}, ${de(st.distance / 1000)} km)` : ''}${S.bs?.sunSt ? ` · Sonne gemessen in ${esc(titleCase(S.bs.sunSt.station_name))} (${de(S.bs.sunSt.distance / 1000)} km)` : ''} · neuere Tage zählen mehr</div>
+      <table class="vt"><thead><tr><th>Modell</th><th>Temp.-Fehler 1 Tag vorher</th><th>Regen-Treffer</th><th>Sonne pro Tag</th><th>Gewicht Temp. / Sonne</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td><b>${esc(r.m.name)}</b><br><small>${esc(r.m.org)}</small><span class="wb" style="width:${(r.w / wmax * 100).toFixed(0)}%;background:${r.m.col}"></span></td><td>${r.v.t1 ? '±' + de(r.v.t1.mae, 1) + ' °C' : '–'}${r.v.t1 ? `<br><small>${r.v.t1.bias > 0 ? 'zu warm' : 'zu kalt'} ${de(Math.abs(r.v.t1.bias), 1)}</small>` : ''}</td><td>${r.v.p ? de(r.v.p.acc * 100) + ' %' : '–'}</td><td>${r.v.s ? '±' + de(r.v.s.mae, 1) + ' Std.' : '–'}</td><td>${de(r.w * 100)} % / ${de(S.W.s[r.m.id] * 100)} %</td></tr>`).join('')}
       <tr><td><b>DWD MOSMIX</b><br><small>Stationsprognose, kein Rückblick abrufbar</small></td><td colspan="3"><small>zählt so viel wie das beste Modell</small></td><td>–</td></tr></tbody></table>
-      <div class="src">±-Wert = durchschnittliche Abweichung der Temperatur. Regen-Treffer = Anteil der 3-Stunden-Blöcke, in denen „Regen ja/nein“ stimmte. KNMI und DMI rechnen nur ca. 2,5 Tage selbst und zählen danach nicht mehr mit.</div></div>`;
+      <div class="src">Temp.-Fehler = durchschnittliche Abweichung der Temperatur. Regen-Treffer = Anteil der 3-Stunden-Blöcke, in denen „Regen ja/nein“ stimmte. Sonne pro Tag = durchschnittliche Abweichung der Sonnenstunden je Tag (1 Tag im Voraus). KNMI und DMI rechnen nur ca. 2,5 Tage selbst und zählen danach nicht mehr mit.</div></div>`;
   } else h += `<div class="card"><h3>Treffsicherheit</h3><p style="font-size:14px">Für diesen Ort ist gerade kein Rückblick möglich (keine DWD-Station in der Nähe oder Quelle nicht erreichbar). Alle Modelle zählen deshalb gleich.</p></div>`;
   h += `<div class="card"><h3>Datenquellen</h3><ul class="sl">${Object.entries(SRC_NAMES).map(([k, n]) => { const v = S.src[k]; return `<li><span>${v ? (v.ok ? '✅' : '⚠️') : '⏳'}</span><span>${esc(n)}</span><span>${v ? (v.ok ? hm(v.at) + ' Uhr' : esc(v.err)) : 'noch nicht geladen'}</span></li>`; }).join('')}</ul>
     <div class="src">${S.bs?.mosSt ? `MOSMIX-Station: ${esc(titleCase(S.bs.mosSt.station_name))} (${de(S.bs.mosSt.distance / 1000)} km). ` : ''}Daten: Deutscher Wetterdienst (über Bright Sky, brightsky.dev) · Open-Meteo.com (CC BY 4.0) mit Modellen von DWD, ECMWF, UK Met Office, Météo-France, KNMI, DMI, NOAA, ECCC · NOAA SWPC · Karte © OpenStreetMap-Mitwirkende. Keine Gewähr. App-Version ${APP_V}.</div></div>`;
@@ -1146,6 +1215,7 @@ $('#q').addEventListener('input', e => {
 document.addEventListener('click', e => {
   const t = e.target.closest('button, [data-v]'); if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
   if (t.dataset.v) { location.hash = t.dataset.v; return; }
+  if (t.dataset.day) { const dk = t.dataset.day; location.hash = '14tage'; setTimeout(() => { const d = document.querySelector(`#v-14tage details[data-dk="${dk}"]`); if (d) { d.open = true; d.scrollIntoView({block: 'start'}); scrollBy(0, -70); } }, 60); return; }
   if (t.dataset.res != null) { const r = qRes[+t.dataset.res]; setLoc({name: r.name, lat: r.latitude, lon: r.longitude}); return; }
   if (t.dataset.fav != null) { setLoc(S.favs[+t.dataset.fav]); return; }
   if (t.dataset.del != null) { S.favs.splice(+t.dataset.del, 1); ls('wx.favs', S.favs); renderFavs(); return; }
@@ -1185,7 +1255,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-21-8';
+const APP_V = '2026-12-21-9';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
