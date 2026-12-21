@@ -125,11 +125,13 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 
 <style>
 .r14{background:var(--card);border-radius:14px;margin-top:6px}
-.r14 summary{display:grid;grid-template-columns:52px 34px 42px minmax(0,1fr) 14px;gap:8px;align-items:center;padding:8px 12px;cursor:pointer;list-style:none;min-height:52px}
+.r14 summary{display:grid;grid-template-columns:52px 34px 54px minmax(0,1fr) 14px;gap:8px;align-items:center;padding:8px 12px;cursor:pointer;list-style:none;min-height:52px}
 .r14 summary::-webkit-details-marker{display:none}
 .r14 .d{font-weight:700;line-height:1.1}
 .r14 .d small{display:block;font-weight:500;font-size:12px}
-.r14 .pp{font-size:13px;font-weight:700;color:var(--rain);text-align:right}
+.r14 .pp{font-size:13px;font-weight:700;color:var(--rain);text-align:right;line-height:1.25}
+.r14 .pp .sh{display:block;color:#b07d00;font-size:12px;white-space:nowrap}
+@media (prefers-color-scheme:dark){.r14 .pp .sh{color:#ffc94d}}
 .rng{display:grid;grid-template-columns:30px minmax(0,1fr) 30px;gap:6px;align-items:center;font-size:14px}
 .rng .lo{color:var(--mut);text-align:right}.rng .hi2{font-weight:700}
 .bar{position:relative;height:8px;border-radius:4px;background:var(--card2)}
@@ -441,7 +443,7 @@ async function loadAll() {
     S.kp = Array.isArray(kp) ? kp.map(k => ({ms: Date.parse(k.time_tag + 'Z'), kp: k.kp, obs: k.observed})) : null;
     S.ver = verify(prev, S.bs); S.W = makeWeights(S.ver);
     S.nc = nc ? nowcast(nc) : null;
-    S.cons = consensus(); S.cmap = new Map(S.cons.map(c => [c.h, c])); radarBlend(); S.days = buildDays();
+    BSC.clear(); S.cons = consensus(); S.cmap = new Map(S.cons.map(c => [c.h, c])); radarBlend(); S.days = buildDays();
     S.loadedAt = Date.now();
   } catch (e) { console.error(e); S.fatal = String(e); }
   S.loading = false; setBusy(false); renderAll();
@@ -449,6 +451,7 @@ async function loadAll() {
   const ens = await getJSON(u.ens, 'ens', 30000);
   if (tok !== S.loc.lat + ',' + S.loc.lon) return;
   try { S.ens = ens ? processEns(ens) : null; } catch (e) { console.error(e); S.ens = null; }
+  BSC.clear();
   render14(); renderInfo(); renderDrone();
   const an = $('#alertNow'); if (an) an.innerHTML = alertHtml(true);
   if (view() === 'radar') loadRadar();
@@ -688,7 +691,12 @@ function segKind(s) {
   if (r >= .3) return su >= .2 ? 'showers' : 'drizzle';
   return su >= .55 ? 'clear' : su >= .2 ? 'partly' : 'cloudy';
 }
+const BSC = new Map();
 function blockStats(dk, a, b, src) {
+  const ck = dk + '|' + a + '|' + b + '|' + src; if (BSC.has(ck)) return BSC.get(ck);
+  const r = blockStats_(dk, a, b, src); BSC.set(ck, r); return r;
+}
+function blockStats_(dk, a, b, src) {
   if (!S.om && !S.bs && !S.ens?.raw) return null;
   const nowH = Math.floor(Date.now() / HOUR), E = src === 'ens' && S.ens?.raw ? S.ens.raw : null;
   const list = E ? E.list : S.om ? [...S.om.idx].map(([h, i]) => ({h, i})) : [...S.bs.mos.keys()].map(h => ({h}));
@@ -1129,15 +1137,16 @@ function render14() {
   h += alertHtml(true);
   rows.forEach((r, i) => {
     if (i === 7) h += `<div class="sep">Ab hier nur Tendenz</div>`;
+    const ps = photoScore(r.dk, i);
     const u = nn(r.tmin[0]) && nn(r.tmax[2]) ? `<i class="u" style="left:${P(r.tmin[0])}%;width:${(P(r.tmax[2]) - P(r.tmin[0])).toFixed(1)}%"></i>` : '';
     const col = r.conf == null ? 'var(--cloud2)' : ['var(--bad)', 'var(--warn)', 'var(--ok)'][r.conf];
-    h += `<details class="r14" data-dk="${r.dk}"><summary><div class="d">${i === 0 && dayKey(Date.now()) === r.dk ? 'Heute' : wdS(r.ms)}<small>${dmS(r.ms)}</small></div>${icon(r.kind, 32)}<div class="pp">${r.pop != null && r.pop >= .1 ? de(r.pop * 100) + '%' : ''}</div>
+    h += `<details class="r14" data-dk="${r.dk}"><summary><div class="d">${i === 0 && dayKey(Date.now()) === r.dk ? 'Heute' : wdS(r.ms)}<small>${dmS(r.ms)}</small></div>${icon(r.kind, 32)}<div class="pp">${r.pop != null && r.pop >= .1 ? de(r.pop * 100) + '%' : ''}<span class="sh">${ps ? '☀ ' + de(ps.sunH, 1) + ' h' : ''}</span></div>
       <div class="rng"><span class="lo">${de(r.tmin[1])}°</span><div class="bar">${u}<i class="c" style="left:${P(r.tmin[1])}%;width:${Math.max(2, P(r.tmax[1]) - P(r.tmin[1])).toFixed(1)}%"></i></div><span class="hi2">${de(r.tmax[1])}°</span></div>
       <span class="cdot" style="background:${col}" title="Sicherheit"></span>${segHtml(r.sd, r.dk)}</summary>
       <div class="more">${dayDetail(r.dk, r.sd, i >= 7, r.src)}${KTXT[r.kind]} · Regenwahrscheinlichkeit (≥ 0,5 mm) ${r.pop != null ? de(r.pop * 100) + ' %' : '–'} · Menge ${r.ens ? `wahrscheinlich ${de(r.ens.p50, 1)} mm, im ungünstigen Fall ${de(r.ens.p90, 1)} mm` : de(r.pr, 1) + ' mm'}<br>
       ${r.ens ? `Höchstwert ${de(r.tmax[0])}° bis ${de(r.tmax[2])}°, Tiefstwert ${de(r.tmin[0])}° bis ${de(r.tmin[2])}° (80 % der Läufe) · ${r.ens.n} Läufe aus ${r.ens.models.map(m => ENS[m].name).join(', ')}` : `Konsens aus ${r.n} Quellen`} · Sicherheit ${r.conf != null ? CONF[r.conf][0] : '–'}</div></details>`;
   });
-  h += `<div class="src" style="margin-top:12px">Tag antippen = 3-Stunden-Ansicht mit Sonnenminuten, Regen und Wind.<br>Tageszeiten: <b style="color:#c98f00">gelb</b> = Chance auf Sonne (Anteil der Stunden mit mind. 20 Min. Sonne, über alle Modelle bzw. Läufe) · <b style="color:var(--rain)">blau</b> = Chance auf Regen (mind. 0,2 mm im Abschnitt) · ★ = beste Tageszeit · Uhrzeit bei Tageslicht ab Sonnenaufgang bzw. bis Sonnenuntergang<br>Balken: wahrscheinlichster Bereich Tief → Hoch · helle Fläche: Spanne, in der 80 % der Ensemble-Läufe liegen · Punkt: Sicherheit (grün hoch, orange mittel, rot gering)</div>`;
+  h += `<div class="src" style="margin-top:12px"><b style="color:var(--rain)">%</b> = Regenwahrscheinlichkeit · <b style="color:#c98f00">☀ h</b> = voraussichtliche Sonnenstunden (nach gemessener Sonne korrigiert, heute: restlicher Tag).<br>Tag antippen = 3-Stunden-Ansicht mit Sonnenminuten, Regen und Wind.<br>Tageszeiten: <b style="color:#c98f00">gelb</b> = Chance auf Sonne (Anteil der Stunden mit mind. 20 Min. Sonne, über alle Modelle bzw. Läufe) · <b style="color:var(--rain)">blau</b> = Chance auf Regen (mind. 0,2 mm im Abschnitt) · ★ = beste Tageszeit · Uhrzeit bei Tageslicht ab Sonnenaufgang bzw. bis Sonnenuntergang<br>Balken: wahrscheinlichster Bereich Tief → Hoch · helle Fläche: Spanne, in der 80 % der Ensemble-Läufe liegen · Punkt: Sicherheit (grün hoch, orange mittel, rot gering)</div>`;
   el.innerHTML = h;
 }
 function arrow(az) { return `<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${az + 180}deg)"><path d="M12 3l5 14-5-3-5 3z" fill="#f59f00"/></svg>`; }
@@ -1259,7 +1268,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-21-11';
+const APP_V = '2026-12-21-12';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
