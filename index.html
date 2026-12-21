@@ -177,7 +177,7 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 <section class="view" id="v-14tage" aria-label="14 Tage"><div class="skel"></div></section>
 
 <style>
-#map{height:calc(100dvh - 330px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:280px;border-radius:16px;margin-top:8px;background:var(--card)}
+#map{height:calc(100dvh - 380px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:280px;border-radius:16px;margin-top:8px;background:var(--card)}
 .rctl{display:grid;grid-template-columns:48px minmax(0,1fr);gap:10px;align-items:center;margin-top:10px}
 .rctl input{width:100%;accent-color:var(--sky);height:32px}
 .rtime{display:flex;justify-content:space-between;align-items:center;font-size:14px;margin-top:2px}
@@ -187,6 +187,7 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 .leaflet-container{font:inherit}.osm-light{filter:grayscale(.85) brightness(1.04) contrast(.92)}.osm-dark{filter:invert(1) hue-rotate(180deg) grayscale(.85) brightness(.85) contrast(.9)}
 </style>
 <section class="view" id="v-radar" aria-label="Radar">
+  <div class="row" style="margin-top:6px"><button class="chip" data-rmode="radar" aria-pressed="true">Radar jetzt</button><button class="chip" data-rmode="fc" aria-pressed="false">Vorhersage 5 Tage</button></div>
   <div id="map" role="img" aria-label="Regenradar-Karte"></div>
   <div class="rtime"><b id="rTime">–</b><span id="rKind" class="badge b-mut">–</span></div>
   <div class="rctl">
@@ -194,6 +195,7 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
     <input type="range" id="rSlider" min="0" max="0" value="0" aria-label="Radar-Zeitpunkt">
   </div>
   <div class="leg" id="rLeg"></div>
+  <div id="fLeg" style="display:none;margin-top:8px;overflow-x:auto"></div>
   <div class="src" id="rSrc">DWD-Radarverbund (RV-Komposit, 1 km, alle 5 Min., Vorhersage bis +2 Std.) über Bright Sky</div>
 </section>
 
@@ -296,7 +298,7 @@ const MODELS = [
 const MOS = {id: 'mosmix', name: 'DWD MOSMIX', org: 'Deutscher Wetterdienst (Stationsprognose)', col: '#2b8a3e'};
 const VARMAP = {t: 'temperature_2m', at: 'apparent_temperature', rh: 'relative_humidity_2m', pr: 'precipitation', sn: 'snowfall', wc: 'weather_code', cc: 'cloud_cover', cl: 'cloud_cover_low', cm: 'cloud_cover_mid', ch: 'cloud_cover_high', vis: 'visibility', ws: 'wind_speed_10m', wg: 'wind_gusts_10m', wd: 'wind_direction_10m', w120: 'wind_speed_120m', cape: 'cape', sd: 'sunshine_duration'};
 const ENS = {icon_seamless_eps: {name: 'DWD ICON-EPS', w: .2}, ecmwf_ifs025_ensemble: {name: 'ECMWF ENS', w: .35}, ecmwf_aifs025_ensemble: {name: 'ECMWF AIFS-ENS (KI)', w: .25}, ncep_gefs_seamless: {name: 'NOAA GEFS', w: .2}};
-const SRC_NAMES = {om: 'Open-Meteo: 9 Wettermodelle', prev: 'Open-Meteo: Modell-Rückblick 30 Tage', ens: 'Open-Meteo: Ensembles (173 Läufe)', bs: 'DWD über Bright Sky: Messwerte + MOSMIX', bscur: 'DWD über Bright Sky: aktuelle Messung', alerts: 'DWD-Unwetterwarnungen', nc: 'DWD-Radar am Standort (Nowcast)', radar: 'DWD-Radar Karte', kp: 'NOAA: Kp-Index (Weltraumwetter)'};
+const SRC_NAMES = {om: 'Open-Meteo: 9 Wettermodelle', prev: 'Open-Meteo: Modell-Rückblick 30 Tage', ens: 'Open-Meteo: Ensembles (173 Läufe)', bs: 'DWD über Bright Sky: Messwerte + MOSMIX', bscur: 'DWD über Bright Sky: aktuelle Messung', alerts: 'DWD-Unwetterwarnungen', nc: 'DWD-Radar am Standort (Nowcast)', radar: 'DWD-Radar Karte', fcmap: 'DWD-Kartendienst: ICON-EU Niederschlag 5 Tage', kp: 'NOAA: Kp-Index (Weltraumwetter)'};
 
 const S = {
   loc: ls('wx.loc') || DEF_LOC, favs: ls('wx.favs') || [], drone: ls('wx.drone') || 'mavic4', showModels: false,
@@ -1010,7 +1012,7 @@ function initMap() {
       const P = p => this._m.latLngToContainerPoint([p[1], p[0]]); const tl = P(this._geo[0]), bl = P(this._geo[1]), tr = P(this._geo[3]);
       const W = this._img.width, H = this._img.height;
       ctx.setTransform(dpr * (tr.x - tl.x) / W, dpr * (tr.y - tl.y) / W, dpr * (bl.x - tl.x) / H, dpr * (bl.y - tl.y) / H, dpr * tl.x, dpr * tl.y);
-      ctx.imageSmoothingEnabled = true; ctx.drawImage(this._img, 0, 0);
+      ctx.imageSmoothingEnabled = true; ctx.globalAlpha = this._alpha ?? 1; ctx.drawImage(this._img, 0, 0); ctx.globalAlpha = 1;
     }
   });
   rLayer = new RL().addTo(map);
@@ -1025,7 +1027,7 @@ function frameImg(i) {
   ctx.putImageData(im, 0, 0); rImgs[i] = cv; return cv;
 }
 function showFrame(i) {
-  const R = S.radar; if (!R || !rLayer) return; rIdx = clamp(i, 0, R.frames.length - 1); const f = R.frames[rIdx];
+  const R = S.radar; if (!R || !rLayer || rMode !== 'radar') return; rIdx = clamp(i, 0, R.frames.length - 1); const f = R.frames[rIdx];
   rLayer.setImg(frameImg(rIdx), R.geo); $('#rSlider').value = rIdx;
   const mins = Math.round((f.ms - Date.now()) / 60e3);
   $('#rTime').textContent = `${hm(f.ms)} Uhr`;
@@ -1035,26 +1037,84 @@ async function loadRadar(force) {
   initMap(); if (!map) { $('#rSrc').textContent = 'Kartenbibliothek konnte nicht geladen werden.'; return; }
   setTimeout(() => map.invalidateSize(), 50);
   map.setView([S.loc.lat, S.loc.lon], map.getZoom()); S.marker.setLatLng([S.loc.lat, S.loc.lon]);
+  if (rMode === 'fc') { loadFc(force); return; }
   if (S.radar && !force && Date.now() - S.radar.at < 5 * 60e3) return;
   $('#rTime').textContent = 'Radar lädt …';
   const d = await getJSON(urls().radar, 'radar', 30000);
   const R = d ? await decodeRadar(d).catch(() => null) : null;
   if (!R) { $('#rTime').textContent = 'Radar nicht erreichbar'; $('#rSrc').textContent = 'DWD-Radar über Bright Sky gerade nicht erreichbar: ' + (S.src.radar?.err || ''); return; }
   R.at = Date.now(); S.radar = R; rImgs = [];
+  if (rMode !== 'radar') return;
   $('#rSlider').max = R.frames.length - 1;
   const now = Date.now(); let ni = 0; R.frames.forEach((f, i) => { if (f.ms <= now) ni = i; });
   showFrame(ni);
-  const st = Math.max(...R.frames.map(f => f.src));
-  $('#rSrc').textContent = `DWD-Radarverbund (RV-Komposit, 1 km, alle 5 Min.) über Bright Sky · letzter Radarlauf ${hm(st)} Uhr · Ausschnitt ±150 km · danach Vorhersage bis +2 Std.`;
+  radarSrc();
   renderInfo();
+}
+function radarSrc() {
+  const R = S.radar; if (rMode !== 'radar' || !R) return;
+  $('#rSrc').textContent = `DWD-Radarverbund (RV-Komposit, 1 km, alle 5 Min.) über Bright Sky · letzter Radarlauf ${hm(Math.max(...R.frames.map(f => f.src)))} Uhr · Ausschnitt ±150 km · danach Vorhersage bis +2 Std.`;
+}
+// ---- Vorhersage-Karte: DWD ICON-EU Niederschlag je 3 Std. (amtlicher Kartendienst, ohne Schlüssel) ----
+const FC_LAYER = 'Icon-eu_reg00625_fd_sl_TOTPREC03H';
+const FC_CAP = `https://maps.dwd.de/geoserver/dwd/${FC_LAYER}/ows?service=WMS&version=1.3.0&request=GetCapabilities`;
+const FC_WMS = `https://maps.dwd.de/geoserver/dwd/wms?service=WMS&version=1.3.0&request=GetMap&layers=${FC_LAYER}&styles=&format=image/png&transparent=true&crs=EPSG:3857`;
+const FC_LEG = `https://maps.dwd.de/geoserver/dwd/ows?service=WMS&version=1.3.0&request=GetLegendGraphic&format=image/png&width=16&height=16&layer=${FC_LAYER}&LEGEND_OPTIONS=layout:horizontal;fontAntiAliasing:true;fontSize:10`;
+let rMode = 'radar';
+function curFrames() { return rMode === 'fc' ? S.fc?.frames : S.radar?.frames; }
+async function loadFc(force) {
+  initMap(); if (!map) return;
+  const key = S.loc.lat.toFixed(3) + ',' + S.loc.lon.toFixed(3);
+  if (!force && S.fc && S.fc.key === key && Date.now() - S.fc.at < 30 * 60e3) { showFc(S.fc.idx ?? 0); return; }
+  $('#rTime').textContent = 'Vorhersage lädt …'; rLayer.setImg(null, null);
+  let range = null, ref = null;
+  try { const r = await fetch(FC_CAP); const t = await r.text(); range = (t.match(/<Dimension name="time"[^>]*>([^<]*)</) || [])[1]; ref = (t.match(/<Dimension name="REFERENCE_TIME"[^>]*default="([^"]*)"/) || [])[1]; S.src.fcmap = {ok: true, at: Date.now()}; }
+  catch (e) { S.src.fcmap = {ok: false, at: Date.now(), err: 'Kartendienst nicht erreichbar'}; }
+  let endMs = Date.now() + 120 * HOUR; if (range) { const pr = range.split('/'); if (pr[1]) endMs = Date.parse(pr[1]); }
+  const first = Math.ceil(Date.now() / (3 * HOUR)) * 3 * HOUR, times = [];
+  for (let t = first; t <= endMs && times.length < 48; t += 3 * HOUR) times.push(t);
+  const lat = S.loc.lat, lon = S.loc.lon, Rr = 6378137, dx = 350000, kk = 1 / Math.cos(lat * Math.PI / 180);
+  const cx = lon * Math.PI / 180 * Rr, cy = Rr * Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360));
+  const bb = [cx - dx * kk, cy - dx * kk, cx + dx * kk, cy + dx * kk].map(Math.round);
+  const un = (x, y) => { const q = L.CRS.EPSG3857.unproject(L.point(x, y)); return [q.lng, q.lat]; };
+  const geo = [un(bb[0], bb[3]), un(bb[0], bb[1]), un(bb[2], bb[1]), un(bb[2], bb[3])];
+  const frames = times.map(t => ({t, url: `${FC_WMS}&bbox=${bb.join(',')}&width=512&height=512&time=${new Date(t).toISOString()}`, img: null, st: 0}));
+  S.fc = {key, at: Date.now(), frames, geo, ref, idx: 0};
+  $('#rSlider').max = Math.max(0, frames.length - 1);
+  if (!frames.length) { $('#rTime').textContent = 'Keine Vorhersage verfügbar'; return; }
+  const loadOne = f => new Promise(res => { const im = new Image(); im.decoding = 'async'; im.onload = () => { f.img = im; f.st = 1; res(); }; im.onerror = () => { f.st = -1; res(); }; im.src = f.url; });
+  await loadOne(frames[0]); if (S.fc?.frames !== frames) return; showFc(0); fcProg();
+  let next = 1;
+  const worker = async () => { while (next < frames.length) { const f = frames[next++]; await loadOne(f); if (S.fc?.frames !== frames) return; fcProg(); if (rMode === 'fc' && f === frames[S.fc.idx]) showFc(S.fc.idx); } };
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
+  renderInfo();
+}
+function fcProg() {
+  const F = S.fc; if (!F || rMode !== 'fc') return; const ok = F.frames.filter(f => f.st !== 0).length;
+  $('#rSrc').textContent = `Modellvorhersage DWD ICON-EU (ca. 7 km), Niederschlag je 3 Stunden${F.ref ? ` · Modelllauf ${hm(Date.parse(F.ref))} Uhr, ${dmS(Date.parse(F.ref))}` : ''} · Quelle: Deutscher Wetterdienst${ok < F.frames.length ? ` · lade Karten ${ok}/${F.frames.length} …` : ''}`;
+}
+function showFc(i) {
+  const F = S.fc; if (!F || !rLayer) return; F.idx = clamp(i, 0, F.frames.length - 1); const f = F.frames[F.idx];
+  $('#rSlider').value = F.idx; rLayer._alpha = .72; rLayer.setImg(f.img || null, F.geo);
+  $('#rTime').textContent = `${relDayS(dayKey(f.t - 1))} ${dmS(f.t - 1)} · ${hm(f.t - 3 * HOUR).slice(0, 2)}–${hm(f.t).replace(/^00/, '24').slice(0, 2)} Uhr`;
+  const k = $('#rKind'); k.textContent = f.st === 1 ? 'Vorhersage' : f.st === -1 ? 'fehlt' : 'lädt …'; k.className = 'badge ' + (f.st === 1 ? 'b-warn' : 'b-mut');
+}
+function setRMode(m) {
+  if (rTimer) togglePlay();
+  rMode = m; document.querySelectorAll('[data-rmode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.rmode === m)));
+  $('#rLeg').style.display = m === 'radar' ? 'flex' : 'none'; $('#fLeg').style.display = m === 'fc' ? 'block' : 'none';
+  if (m === 'fc') { if (!$('#fLeg').innerHTML) $('#fLeg').innerHTML = `<img src="${FC_LEG}" alt="Legende Niederschlag in mm je 3 Stunden" style="max-width:none;height:auto"><div class="src" style="margin-top:2px">mm Niederschlag je 3 Stunden</div>`; if (map) map.setZoom(7); fcProg(); loadFc(); }
+  else { if (rLayer) rLayer._alpha = 1; if (map) map.setZoom(8); if (S.radar) { $('#rSlider').max = S.radar.frames.length - 1; rImgs = rImgs || []; showFrame(rIdx); radarSrc(); } loadRadar(); }
 }
 function togglePlay() {
   const b = $('#rPlay');
   if (rTimer) { clearInterval(rTimer); rTimer = null; b.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5v14l12-7z"/></svg>'; b.setAttribute('aria-label', 'Abspielen'); return; }
-  if (!S.radar) return;
+  if (!curFrames()) return;
   b.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14"/><rect x="14" y="5" width="4" height="14"/></svg>'; b.setAttribute('aria-label', 'Anhalten');
   let hold = 0;
-  rTimer = setInterval(() => { const n = S.radar.frames.length; if (rIdx >= n - 1) { if (++hold < 3) return; hold = 0; showFrame(0); } else showFrame(rIdx + 1); }, 450);
+  rTimer = setInterval(() => {
+    if (rMode === 'fc') { const F = S.fc; if (!F) return; const n = F.frames.length; if (F.idx >= n - 1 || F.frames[F.idx + 1]?.st === 0) { if (++hold < 3) return; hold = 0; showFc(0); } else showFc(F.idx + 1); return; }
+    const n = S.radar.frames.length; if (rIdx >= n - 1) { if (++hold < 3) return; hold = 0; showFrame(0); } else showFrame(rIdx + 1); }, rMode === 'fc' ? 700 : 450);
 }
 
 // ============ Drohne / Foto ============
@@ -1308,7 +1368,7 @@ function renderInfo() {
 // ============ Ort & Bedienung ============
 function setLoc(loc) {
   S.loc = {name: loc.name, lat: +loc.lat, lon: +loc.lon}; ls('wx.loc', S.loc); sunCache.clear(); KC.clear();
-  S.cons = []; S.days = []; S.ens = null; S.radar = null; S.src = {};
+  S.cons = []; S.days = []; S.ens = null; S.radar = null; S.fc = null; S.src = {};
   closeSheet(); renderStamp();
   for (const id of ['v-jetzt', 'v-3tage', 'v-14tage', 'v-drohne']) $('#' + id).innerHTML = '<div class="skel"></div><div class="skel"></div>';
   loadAll();
@@ -1334,6 +1394,7 @@ document.addEventListener('click', e => {
   if (t.dataset.res != null) { const r = qRes[+t.dataset.res]; setLoc({name: r.name, lat: r.latitude, lon: r.longitude}); return; }
   if (t.dataset.fav != null) { setLoc(S.favs[+t.dataset.fav]); return; }
   if (t.dataset.del != null) { S.favs.splice(+t.dataset.del, 1); ls('wx.favs', S.favs); renderFavs(); return; }
+  if (t.dataset.rmode) { setRMode(t.dataset.rmode); return; }
   if (t.dataset.drone) { S.drone = t.dataset.drone; ls('wx.drone', S.drone); renderDrone(); return; }
   if (t.dataset.act === 'models') { S.showModels = !S.showModels; render3(); return; }
   switch (t.id) {
@@ -1356,9 +1417,9 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closeSheet();
-  if (view() === 'radar' && S.radar && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && document.activeElement?.id !== 'rSlider') showFrame(rIdx + (e.key === 'ArrowRight' ? 1 : -1));
+  if (view() === 'radar' && (e.key === 'ArrowRight' || e.key === 'ArrowLeft') && document.activeElement?.id !== 'rSlider') { const d = e.key === 'ArrowRight' ? 1 : -1; if (rMode === 'fc' && S.fc) showFc(S.fc.idx + d); else if (S.radar) showFrame(rIdx + d); }
 });
-$('#rSlider').addEventListener('input', e => { if (rTimer) togglePlay(); showFrame(+e.target.value); });
+$('#rSlider').addEventListener('input', e => { if (rTimer) togglePlay(); rMode === 'fc' ? showFc(+e.target.value) : showFrame(+e.target.value); });
 function route() {
   const v = ['jetzt', '3tage', '14tage', 'radar', 'drohne', 'info'].includes(view()) ? view() : 'jetzt';
   document.querySelectorAll('.view').forEach(s => s.classList.toggle('on', s.id === 'v-' + v));
@@ -1370,7 +1431,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-21-17';
+const APP_V = '2026-12-21-18';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
