@@ -553,10 +553,10 @@ function skillCheck(prev, bs) {
   const bias = id => train[id].tn ? clamp(train[id].tb / train[id].tn, -3, 3) : 0;
   const fac = id => train[id].sf > 30 ? clamp(1 - .5 * (1 - train[id].so / train[id].sf), .4, 1.3) : 1;
   // Temperatur
-  const tErr = Object.fromEntries(ids.map(id => [id, {n: 0, a: 0}])), cErr = {n: 0, a: 0}, mErr = {n: 0, a: 0};
-  T.forEach((ms, i) => { if (ms < cut) return; const o = ob(i); if (!o || !nn(o.t)) return; let sw = 0, sv = 0, n = 0, sm = 0;
-    for (const id of ids) { const v = H['temperature_2m_previous_day1_' + id][i]; if (!nn(v)) continue; tErr[id].n++; tErr[id].a += Math.abs(v - o.t); sw += wt[id]; sv += wt[id] * (v - .5 * bias(id)); n++; sm += v; }
-    if (sw) { cErr.n++; cErr.a += Math.abs(sv / sw - o.t); mErr.n++; mErr.a += Math.abs(sm / n - o.t); } });
+  const tErr = Object.fromEntries(ids.map(id => [id, {n: 0, a: 0}])), cErr = {n: 0, a: 0}, cErrN = {n: 0, a: 0}, mErr = {n: 0, a: 0};
+  T.forEach((ms, i) => { if (ms < cut) return; const o = ob(i); if (!o || !nn(o.t)) return; let sw = 0, sv = 0, svn = 0, n = 0, sm = 0;
+    for (const id of ids) { const v = H['temperature_2m_previous_day1_' + id][i]; if (!nn(v)) continue; tErr[id].n++; tErr[id].a += Math.abs(v - o.t); sw += wt[id]; sv += wt[id] * (v - .5 * bias(id)); svn += wt[id] * v; n++; sm += v; }
+    if (sw) { cErr.n++; cErr.a += Math.abs(sv / sw - o.t); cErrN.n++; cErrN.a += Math.abs(svn / sw - o.t); mErr.n++; mErr.a += Math.abs(sm / n - o.t); } });
   // Regen ja/nein (3-Stunden-Blöcke)
   const pHit = Object.fromEntries(ids.map(id => [id, {n: 0, h: 0}])), cHit = {n: 0, h: 0}, mHit = {n: 0, h: 0};
   for (let i = 0; i + 2 < T.length; i += 3) { if (T[i] < cut) continue; let o2 = 0, ok = true; for (let k = 0; k < 3; k++) { const o = ob(i + k); if (!o || !nn(o.pr)) { ok = false; break; } o2 += o.pr; } if (!ok) continue;
@@ -564,15 +564,17 @@ function skillCheck(prev, bs) {
     for (const id of ids) { const p = H['precipitation_previous_day1_' + id]; let f = 0, okm = true; for (let k = 0; k < 3; k++) { if (!nn(p[i + k])) { okm = false; break; } f += p[i + k]; } if (!okm) continue; const fy = f >= .2; pHit[id].n++; if (fy === yes) pHit[id].h++; sw += wp[id]; if (fy) sy += wp[id]; n++; if (fy) ny++; }
     if (sw) { cHit.n++; if ((sy / sw >= .5) === yes) cHit.h++; mHit.n++; if ((ny / n >= .5) === yes) mHit.h++; } }
   // Sonne pro Tag
-  const sErr = Object.fromEntries(ids.map(id => [id, {n: 0, a: 0}])), csErr = {n: 0, a: 0}, msErr = {n: 0, a: 0};
+  const sErr = Object.fromEntries(ids.map(id => [id, {n: 0, a: 0}])), csErr = {n: 0, a: 0}, csErrN = {n: 0, a: 0}, msErr = {n: 0, a: 0};
   const dks = new Set(); for (const id of ids) for (const [dk, e] of test[id].days) if (e.n >= 22 && e.ms >= cut) dks.add(dk);
-  for (const dk of dks) { let sw = 0, sv = 0, n = 0, sm = 0, obs = null;
-    for (const id of ids) { const e = test[id].days.get(dk); if (!e || e.n < 22) continue; obs = e.o / 60; const f = e.f / 60; sErr[id].n++; sErr[id].a += Math.abs(f - obs); sw += ws[id]; sv += ws[id] * f * fac(id); n++; sm += f; }
-    if (sw && obs != null) { csErr.n++; csErr.a += Math.abs(sv / sw - obs); msErr.n++; msErr.a += Math.abs(sm / n - obs); } }
+  for (const dk of dks) { let sw = 0, sv = 0, svn = 0, n = 0, sm = 0, obs = null;
+    for (const id of ids) { const e = test[id].days.get(dk); if (!e || e.n < 22) continue; obs = e.o / 60; const f = e.f / 60; sErr[id].n++; sErr[id].a += Math.abs(f - obs); sw += ws[id]; sv += ws[id] * f * fac(id); svn += ws[id] * f; n++; sm += f; }
+    if (sw && obs != null) { csErr.n++; csErr.a += Math.abs(sv / sw - obs); csErrN.n++; csErrN.a += Math.abs(svn / sw - obs); msErr.n++; msErr.a += Math.abs(sm / n - obs); } }
   const res = (e, k = 'a') => e.n ? e[k] / e.n : null;
-  const out = {t: {app: res(cErr), mean: res(mErr), models: Object.fromEntries(ids.map(id => [id, res(tErr[id])]))},
+  const cfg = {tBias: nn(res(cErr)) && nn(res(cErrN)) && res(cErr) < res(cErrN), sunCorr: !(nn(res(csErr)) && nn(res(csErrN)) && res(csErrN) < res(csErr)),
+    tWith: res(cErr), tWithout: res(cErrN), sWith: res(csErr), sWithout: res(csErrN)};
+  const out = {cfg, t: {app: cfg.tBias ? res(cErr) : res(cErrN), mean: res(mErr), models: Object.fromEntries(ids.map(id => [id, res(tErr[id])]))},
     p: {app: cHit.n ? cHit.h / cHit.n : null, mean: mHit.n ? mHit.h / mHit.n : null, models: Object.fromEntries(ids.map(id => [id, pHit[id].n ? pHit[id].h / pHit[id].n : null]))},
-    s: {app: res(csErr), mean: res(msErr), models: Object.fromEntries(ids.map(id => [id, res(sErr[id])]))}, nT: cErr.n, nP: cHit.n, nS: csErr.n};
+    s: {app: cfg.sunCorr ? res(csErr) : res(csErrN), mean: res(msErr), models: Object.fromEntries(ids.map(id => [id, res(sErr[id])]))}, nT: cErr.n, nP: cHit.n, nS: csErr.n};
   for (const k of ['t', 'p', 's']) { const vals = Object.values(out[k].models).filter(nn), a = out[k].app; if (!nn(a)) continue;
     out[k].beat = k === 'p' ? vals.filter(v => v < a).length : vals.filter(v => v > a).length; out[k].of = vals.length;
     const best = Object.entries(out[k].models).filter(([, v]) => nn(v)).sort((x, y) => k === 'p' ? y[1] - x[1] : x[1] - y[1])[0]; out[k].best = best; }
@@ -592,7 +594,7 @@ function makeWeights(ver) {
   return W;
 }
 // Sonnen-Korrektur: halbiert die systematische Über-/Unterschätzung der letzten 30 Tage
-function sunF(id) { const r = S.ver?.[id]?.s?.ratio; return nn(r) ? clamp(1 - .5 * (1 - r), .4, 1.3) : 1; }
+function sunF(id) { if (S.skill?.cfg?.sunCorr === false) return 1; const r = S.ver?.[id]?.s?.ratio; return nn(r) ? clamp(1 - .5 * (1 - r), .4, 1.3) : 1; }
 const ENS_BASE = {icon_seamless_eps: 'icon_seamless', ecmwf_ifs025_ensemble: 'ecmwf_ifs', ecmwf_aifs025_ensemble: 'ecmwf_aifs025_single', ncep_gefs_seamless: 'gfs_seamless'};
 const leadKey = a => a < 30 ? 't1' : a < 54 ? 't2' : 't3';
 function wOf(key, id, ahead) {
@@ -613,7 +615,7 @@ function consHour(h, ahead) {
   if (i != null) for (const m of MODELS) {
     const M = S.om.models[m.id]; if (!nn(M.t[i])) continue;
     let t = M.t[i]; const b = S.ver?.[m.id]?.[lk]?.bias;
-    if (nn(b) && ahead >= 0) t -= .5 * clamp(b, -3, 3) * clamp((168 - ahead) / 96, 0, 1);
+    if (nn(b) && ahead >= 0 && S.skill?.cfg?.tBias !== false) t -= .5 * clamp(b, -3, 3) * clamp((168 - ahead) / 96, 0, 1);
     mem.push({id: m.id, w: wOf(lk, m.id, ahead), wg: wOf('g', m.id, ahead), wp: wOf('p', m.id, ahead), ws: wOf('s', m.id, ahead), t, at: M.at[i], rh: M.rh[i], pr: M.pr[i], sn: M.sn[i], wc: M.wc[i], cc: M.cc[i], cl: M.cl[i], cm: M.cm[i], ch: M.ch[i], vis: M.vis[i], ws: M.ws[i], gust: M.wg[i], wd: M.wd[i], w120: M.w120[i], cape: M.cape[i], sd: nn(M.sd[i]) ? M.sd[i] * sunF(m.id) : null});
   }
   const mo = S.bs?.mos.get(h);
@@ -1243,6 +1245,7 @@ function skillHtml(full) {
     <div class="src" style="margin-top:0">Blindtest: Gewichte gelernt aus Tag 30–15 zurück, geprüft an den letzten 14 Tagen gegen DWD-Messungen. Vorhersagen jeweils 1 Tag im Voraus. DWD MOSMIX ist nicht dabei (kein Rückblick abrufbar).</div>
     <table class="vt"><thead><tr><th></th><th>App</th><th>Einfacher Mittelwert</th><th>Bestes Einzelmodell</th><th>App besser als</th></tr></thead><tbody>
     ${line('Temperatur', 't', v => '±' + de(v, 2) + ' °C')}${line('Regen ja/nein', 'p', v => de(v * 100) + ' %')}${line('Sonne pro Tag', 's', v => '±' + de(v, 1) + ' Std.')}</tbody></table>
+    ${K.cfg ? `<div style="font-size:13px;margin-top:8px"><b>Selbsttest-Entscheidungen:</b><br>Temperatur-Korrektur: <b>${K.cfg.tBias ? 'an' : 'aus'}</b> (mit ±${de(K.cfg.tWith, 2)} °C, ohne ±${de(K.cfg.tWithout, 2)} °C)<br>Sonnen-Korrektur: <b>${K.cfg.sunCorr ? 'an' : 'aus'}</b>${nn(K.cfg.sWith) ? ` (mit ±${de(K.cfg.sWith, 1)} Std., ohne ±${de(K.cfg.sWithout, 1)} Std.)` : ''}<br><span class="mut">Die App schaltet jede Korrektur nur ein, wenn sie im Blindtest geholfen hat – bei jedem Öffnen neu geprüft.</span></div>` : ''}
     <div class="src">Temperatur und Sonne: durchschnittliche Abweichung (kleiner = besser). Regen: Trefferquote in 3-Stunden-Blöcken (größer = besser). „Einfacher Mittelwert“ = alle Modelle gleich gewichtet, ohne Korrektur.</div></div>`;
 }
 function renderInfo() {
@@ -1250,7 +1253,7 @@ function renderInfo() {
   h += `<div class="card"><h3>So rechnet die App</h3><ol style="margin:6px 0 0;padding-left:20px;font-size:14px">
     <li>Sie holt 9 unabhängige Wettermodelle (DWD, ECMWF, KI-Modell AIFS, UK, Frankreich, Niederlande, Dänemark, USA, Kanada) und die DWD-Stationsprognose MOSMIX.</li>
     <li>Sie vergleicht, was jedes Modell in den letzten 30 Tagen 1, 2 und 3 Tage im Voraus vorhergesagt hat, mit dem, was der DWD wirklich gemessen hat: Temperatur, Böen, Regen und Sonnenscheindauer. Neuere Tage zählen mehr (Gewicht halbiert sich alle 10 Tage).</li>
-    <li>Modelle, die hier zuletzt genauer lagen, zählen mehr – getrennt für Temperatur, Böen, Regen und Sonne (zur Hälfte nach Trefferquote, zur Hälfte gleich verteilt, damit kein Ausreißer dominiert). Systematische Abweichungen bei der Temperatur werden zur Hälfte herausgerechnet. Das passiert bei jedem Öffnen neu.</li>
+    <li>Modelle, die hier zuletzt genauer lagen, zählen mehr – getrennt für Temperatur, Böen, Regen und Sonne (zur Hälfte nach Trefferquote, zur Hälfte gleich verteilt, damit kein Ausreißer dominiert). Systematische Abweichungen (Temperatur, Sonne) werden zur Hälfte herausgerechnet – aber nur, wenn das im Blindtest der letzten 14 Tage tatsächlich geholfen hat. Das passiert bei jedem Öffnen neu.</li>
     <li>Für die nächsten 2 Stunden gilt das DWD-Radar, für Tag 4–14 die Ensembles (173 leicht variierte Läufe) mit ihrer Bandbreite.</li></ol></div>`;
   if (S.ver && S.W) {
     const st = S.bs?.obsSt;
@@ -1332,7 +1335,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-21-13';
+const APP_V = '2026-12-21-14';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
