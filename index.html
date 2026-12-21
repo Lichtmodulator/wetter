@@ -1094,10 +1094,8 @@ async function loadFc(force) {
   S.fc = {key, at: Date.now(), frames, ref, geo: null, idx: 0};
   $('#rSlider').max = Math.max(0, frames.length - 1); fcBars();
   if (!frames.length) { $('#rTime').textContent = 'Keine Vorhersage verfügbar'; return; }
-  const loadOne = async f => {
-    try {
-      const r = await fetch(f.url); if (!r.ok) throw new Error('HTTP ' + r.status); const g = parseWcs(await r.text());
-      const U = 4, CW = g.W * U, CH = g.H * U, cv = document.createElement('canvas'); cv.width = CW; cv.height = CH; const ctx = cv.getContext('2d'), im = ctx.createImageData(CW, CH), px = im.data;
+  const useGrid = (f, g) => {
+      f.g = g; const U = 4, CW = g.W * U, CH = g.H * U, cv = document.createElement('canvas'); cv.width = CW; cv.height = CH; const ctx = cv.getContext('2d'), im = ctx.createImageData(CW, CH), px = im.data;
       for (let Y = 0; Y < CH; Y++) { const fy = clamp((Y + .5) / U - .5, 0, g.H - 1), y0 = Math.floor(fy), y1 = Math.min(y0 + 1, g.H - 1), wy = fy - y0;
         for (let X = 0; X < CW; X++) { const fx = clamp((X + .5) / U - .5, 0, g.W - 1), x0 = Math.floor(fx), x1 = Math.min(x0 + 1, g.W - 1), wx = fx - x0;
           const v = (g.v[y0 * g.W + x0] * (1 - wx) + g.v[y0 * g.W + x1] * wx) * (1 - wy) + (g.v[y1 * g.W + x0] * (1 - wx) + g.v[y1 * g.W + x1] * wx) * wy, c = fcol(v); if (!c) continue;
@@ -1106,13 +1104,28 @@ async function loadFc(force) {
       if (!S.fc.geo) S.fc.geo = [[g.lon0, g.lat1], [g.lon0, g.lat0], [g.lon1, g.lat0], [g.lon1, g.lat1]];
       const ix = Math.floor((lo - g.lon0) / (g.lon1 - g.lon0) * g.W), iy = Math.floor((g.lat1 - la) / (g.lat1 - g.lat0) * g.H);
       f.here = ix >= 0 && ix < g.W && iy >= 0 && iy < g.H ? g.v[iy * g.W + ix] : null; f.st = 1;
-    } catch (e) { f.st = -1; f.err = e.message; }
   };
-  await loadOne(frames[0]); if (S.fc?.frames !== frames) return; showFc(0); fcProg(); fcBars();
-  let next = 1;
-  const worker = async () => { while (next < frames.length) { const f = frames[next++]; await loadOne(f); if (S.fc?.frames !== frames) return; fcProg(); fcBars(); if (rMode === 'fc' && f === frames[S.fc.idx]) showFc(S.fc.idx); } };
-  await Promise.all([worker(), worker(), worker(), worker()]);
+  const loadOne = async f => {
+    try { const r = await fetch(f.url); if (!r.ok) throw new Error('HTTP ' + r.status); useGrid(f, parseWcs(await r.text())); }
+    catch (e) { f.st = -1; f.err = e.message; }
+  };
+  // Zwischenspeicher je Modelllauf und Ort: derselbe Lauf wird nicht erneut geladen (Werte in 0,01 mm, ohne Rundungsfehler über 0,005 mm)
+  const ck = 'wx-fc:' + ref + ':' + key; let cache = null;
+  try { cache = JSON.parse(localStorage.getItem(ck) || 'null'); } catch (e) { cache = null; }
+  if (cache?.d) frames.forEach(f => { const b = cache.d[f.t]; if (!b) return; try { const u8 = Uint8Array.from(atob(b), c => c.charCodeAt(0)), u16 = new Uint16Array(u8.buffer); useGrid(f, {...cache.g, v: Float32Array.from(u16, x => x / 100)}); } catch (e) {} });
+  const pick = () => { let best = -1, bd = 1e9; frames.forEach((f, i) => { if (f.st || f.busy) return; const d = i >= S.fc.idx ? i - S.fc.idx : (S.fc.idx - i) * 3; if (d < bd) { bd = d; best = i; } }); return best; };
+  const first = frames[0].st ? null : frames[0]; if (first) { first.busy = true; await loadOne(first); }
+  if (S.fc?.frames !== frames) return; showFc(0); fcProg(); fcBars();
+  const worker = async () => { for (let i; (i = pick()) >= 0;) { const f = frames[i]; f.busy = true; await loadOne(f); if (S.fc?.frames !== frames) return; fcProg(); fcBars(); if (rMode === 'fc' && f === frames[S.fc.idx]) showFc(S.fc.idx); } };
+  await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
   if (S.fc?.frames !== frames) return;
+  try {
+    const ok = frames.filter(f => f.st === 1 && f.g); if (ok.length) {
+      const g = ok[0].g, d = {}; ok.forEach(f => { const u16 = Uint16Array.from(f.g.v, x => Math.min(65535, Math.round(x * 100))), u8 = new Uint8Array(u16.buffer); let bin = ''; for (let i = 0; i < u8.length; i += 8192) bin += String.fromCharCode(...u8.subarray(i, i + 8192)); d[f.t] = btoa(bin); });
+      Object.keys(localStorage).filter(k => k.startsWith('wx-fc:') && k !== ck).forEach(k => localStorage.removeItem(k));
+      localStorage.setItem(ck, JSON.stringify({g: {W: g.W, H: g.H, lon0: g.lon0, lat0: g.lat0, lon1: g.lon1, lat1: g.lat1}, d}));
+    }
+  } catch (e) { /* Speicher voll oder gesperrt: ohne Zwischenspeicher weiter */ }
   const bad = frames.filter(f => f.st === -1).length;
   S.src.fcmap = bad < frames.length ? {ok: true, at: Date.now(), ...(bad ? {err: `${bad} von ${frames.length} Karten fehlen`} : {})} : {ok: false, at: Date.now(), err: 'keine Karte geladen: ' + (frames[0].err || '')};
   fcProg(); renderInfo();
@@ -1467,7 +1480,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-21-19';
+const APP_V = '2026-12-21-20';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
