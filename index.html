@@ -132,6 +132,16 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 .bar .c{background:linear-gradient(90deg,#4dabf7,#ffa94d)}
 .cdot{width:10px;height:10px;border-radius:50%}
 .r14 .more{padding:0 12px 12px;font-size:13px;color:var(--mut)}
+.segs{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:2px}
+.dcard .segs{margin-top:10px}
+.sg{border-radius:10px;padding:5px 7px;line-height:1.2;background:var(--card2);border:2px solid transparent}
+.sg small{display:block;font-size:11px;color:var(--ink);opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sg b{display:block;font-size:14px}
+.sg .r{display:block;font-size:11px;color:var(--rain);font-weight:700}
+.sg .r.dry{color:var(--mut);font-weight:500}
+.sg.best{border-color:#f59f00}
+.sg.dark{background:color-mix(in srgb,#1b2a4a 18%,var(--card2))}
+.sg.past{opacity:.45}
 .sep{font-size:12px;font-weight:700;color:var(--mut);margin:14px 4px 2px;display:flex;align-items:center;gap:8px}
 .sep::after{content:"";flex:1;height:1px;background:var(--line)}
 </style>
@@ -255,7 +265,7 @@ const MODELS = [
   {id: 'gem_seamless', name: 'GEM', org: 'Kanada', col: '#a61e4d'}
 ];
 const MOS = {id: 'mosmix', name: 'DWD MOSMIX', org: 'Deutscher Wetterdienst (Stationsprognose)', col: '#2b8a3e'};
-const VARMAP = {t: 'temperature_2m', at: 'apparent_temperature', rh: 'relative_humidity_2m', pr: 'precipitation', sn: 'snowfall', wc: 'weather_code', cc: 'cloud_cover', cl: 'cloud_cover_low', cm: 'cloud_cover_mid', ch: 'cloud_cover_high', vis: 'visibility', ws: 'wind_speed_10m', wg: 'wind_gusts_10m', wd: 'wind_direction_10m', w120: 'wind_speed_120m', cape: 'cape'};
+const VARMAP = {t: 'temperature_2m', at: 'apparent_temperature', rh: 'relative_humidity_2m', pr: 'precipitation', sn: 'snowfall', wc: 'weather_code', cc: 'cloud_cover', cl: 'cloud_cover_low', cm: 'cloud_cover_mid', ch: 'cloud_cover_high', vis: 'visibility', ws: 'wind_speed_10m', wg: 'wind_gusts_10m', wd: 'wind_direction_10m', w120: 'wind_speed_120m', cape: 'cape', sd: 'sunshine_duration'};
 const ENS = {icon_seamless_eps: {name: 'DWD ICON-EPS', w: .2}, ecmwf_ifs025_ensemble: {name: 'ECMWF ENS', w: .35}, ecmwf_aifs025_ensemble: {name: 'ECMWF AIFS-ENS (KI)', w: .25}, ncep_gefs_seamless: {name: 'NOAA GEFS', w: .2}};
 const SRC_NAMES = {om: 'Open-Meteo: 9 Wettermodelle', prev: 'Open-Meteo: Modell-Rückblick 14 Tage', ens: 'Open-Meteo: Ensembles (173 Läufe)', bs: 'DWD über Bright Sky: Messwerte + MOSMIX', bscur: 'DWD über Bright Sky: aktuelle Messung', alerts: 'DWD-Unwetterwarnungen', nc: 'DWD-Radar am Standort (Nowcast)', radar: 'DWD-Radar Karte', kp: 'NOAA: Kp-Index (Weltraumwetter)'};
 
@@ -265,10 +275,11 @@ const S = {
   ens: null, nc: null, radar: null, kp: null, loadedAt: 0, loading: false
 };
 
+const KC = new Map(); // Zwischenspeicher: Stunde → Tag, Uhrzeit, Tageslicht
 // ============ Zeit ============
 let FMT = {};
 function setTZ(tz) {
-  S.tz = tz; const o = {timeZone: tz};
+  S.tz = tz; KC.clear(); const o = {timeZone: tz};
   FMT = {
     key: new Intl.DateTimeFormat('en-CA', {...o, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23'}),
     hm: new Intl.DateTimeFormat('de-DE', {...o, hour: '2-digit', minute: '2-digit'}),
@@ -379,7 +390,7 @@ function urls() {
   return {
     om: `https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=${Object.values(VARMAP).join(',')}&models=${M}&forecast_days=16&past_days=1&timezone=auto&timeformat=unixtime`,
     prev: `https://previous-runs-api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=temperature_2m_previous_day1,temperature_2m_previous_day2,temperature_2m_previous_day3,wind_gusts_10m_previous_day1,precipitation_previous_day1&models=${M}&past_days=14&forecast_days=1&timeformat=unixtime`,
-    ens: `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${la}&longitude=${lo}&hourly=temperature_2m,precipitation&models=icon_seamless,ecmwf_ifs025,gfs_seamless,ecmwf_aifs025&forecast_days=15&timezone=auto&timeformat=unixtime`,
+    ens: `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${la}&longitude=${lo}&hourly=temperature_2m,precipitation,sunshine_duration&models=icon_seamless,ecmwf_ifs025,gfs_seamless,ecmwf_aifs025&forecast_days=15&timezone=auto&timeformat=unixtime`,
     bs: `https://api.brightsky.dev/weather?lat=${la}&lon=${lo}&date=${encodeURIComponent(isoZ(now - 14 * 864e5))}&last_date=${encodeURIComponent(isoZ(now + 10.5 * 864e5))}`,
     bscur: `https://api.brightsky.dev/current_weather?lat=${la}&lon=${lo}`,
     alerts: `https://api.brightsky.dev/alerts?lat=${la}&lon=${lo}`,
@@ -439,7 +450,7 @@ function processBS(d) {
   const obs = new Map(), mos = new Map();
   for (const w of d.weather || []) {
     const h = Math.round(Date.parse(w.timestamp) / HOUR);
-    const r = {t: w.temperature, pr: w.precipitation, wg: w.wind_gust_speed, ws: w.wind_speed, wd: w.wind_direction, cc: w.cloud_cover, vis: w.visibility, pop: w.precipitation_probability, cond: w.condition};
+    const r = {t: w.temperature, pr: w.precipitation, wg: w.wind_gust_speed, ws: w.wind_speed, wd: w.wind_direction, cc: w.cloud_cover, vis: w.visibility, pop: w.precipitation_probability, cond: w.condition, sun: w.sunshine};
     (type[w.source_id] === 'forecast' ? mos : obs).set(h, r);
   }
   const srcs = d.sources || [];
@@ -576,6 +587,62 @@ function buildDays() {
   }
   return days;
 }
+// ---- Tageszeiten: Vormittag / Nachmittag / Abend ----
+// Ein Stundenwert gilt für die Stunde davor (Open-Meteo, MOSMIX); "sonnig" = mind. 20 Min. Sonne in der Stunde.
+const SEGS = [{name: 'Vormittag', a: 6, b: 12}, {name: 'Nachmittag', a: 12, b: 17}, {name: 'Abend', a: 17, b: 22}];
+const SUNNY_S = 1200;
+function segAgg(members, slots) {
+  // members: [{w, sd: slot=>sek|null, pr: slot=>mm|null}]
+  const lightSlots = slots.filter(x => x.light);
+  let sw = 0, ss = 0, rw = 0, rr = 0;
+  for (const m of members) {
+    let n = 0, sunny = 0, nr = 0, sum = 0;
+    for (const x of slots) { const p = m.pr(x); if (nn(p)) { nr++; sum += p; } }
+    for (const x of lightSlots) { const v = m.sd(x); if (!nn(v)) continue; n++; if (v >= SUNNY_S) sunny++; }
+    if (lightSlots.length && n >= Math.ceil(lightSlots.length * .6)) { sw += m.w; ss += m.w * sunny / n; }
+    if (slots.length && nr >= Math.ceil(slots.length * .6)) { rw += m.w; rr += m.w * (sum >= .2 ? 1 : 0); }
+  }
+  return {light: lightSlots.length > 0, sun: sw ? ss / sw : null, rain: rw ? rr / rw : null, n: Math.max(sw ? 1 : 0, 0)};
+}
+function slotMeta(h) { let m = KC.get(h); if (!m) { const st = h * HOUR - HOUR; m = {dk: dayKey(st), sh: hourOf(st), light: sunPos(h * HOUR - HOUR / 2).el > 1}; KC.set(h, m); } return m; }
+function slotsFor(dk, sg, list) {
+  // list: [{h, ...}] Stundenschlüssel; Slot = Stunde davor
+  const now = Date.now();
+  return list.filter(x => { const m = slotMeta(x.h); return m.dk === dk && m.sh >= sg.a && m.sh < sg.b; })
+    .map(x => ({...x, light: slotMeta(x.h).light, past: x.h * HOUR <= now}));
+}
+function segsDet(dk) {
+  if (!S.om) return null; const nowH = Math.floor(Date.now() / HOUR);
+  const list = [...S.om.idx].map(([h, i]) => ({h, i}));
+  const res = SEGS.map(sg => {
+    const slots = slotsFor(dk, sg, list); if (!slots.length) return {name: sg.name, missing: true};
+    const ahead = Math.max(0, slots[0].h - nowH);
+    const mem = MODELS.map(m => { const M = S.om.models[m.id]; return {w: wOf('p', m.id, ahead), sd: x => M.sd[x.i], pr: x => M.pr[x.i]}; });
+    if (S.bs) mem.push({w: wMos('p'), sd: x => { const r = S.bs.mos.get(x.h); return r && nn(r.sun) ? r.sun * 60 : null; }, pr: x => { const r = S.bs.mos.get(x.h); return r ? r.pr : null; }});
+    return {name: sg.name, past: slots.every(x => x.past), ...segAgg(mem, slots)};
+  });
+  // Sonnenstunden gesamt (gewichtetes Mittel der Modelle)
+  let sw = 0, sh = 0;
+  for (const m of MODELS) { const M = S.om.models[m.id]; let s = 0, n = 0; for (const [h, i] of S.om.idx) { if (slotMeta(h).dk !== dk) continue; if (!nn(M.sd[i])) continue; n++; s += M.sd[i]; } if (n >= 20) { const w = wOf('p', m.id, 0); sw += w; sh += w * s / 3600; } }
+  return {segs: res, sunH: sw ? sh / sw : null};
+}
+function segBest(segs) {
+  let best = -1, bv = -1;
+  segs.forEach((s, j) => { if (s.missing || s.past || !s.light || !nn(s.sun)) return; const v = s.sun - .5 * (s.rain || 0); if (s.sun >= .2 && v > bv) { bv = v; best = j; } });
+  return best;
+}
+function segHtml(sd) {
+  if (!sd || !sd.segs) return '';
+  const best = segBest(sd.segs);
+  return `<div class="segs">${sd.segs.map((s, j) => {
+    if (s.missing) return `<div class="sg mut"><small>${s.name}</small><b>–</b></div>`;
+    if (s.past) return `<div class="sg past"><small>${s.name}</small><b>vorbei</b></div>`;
+    const rain = nn(s.rain) ? (s.rain >= .15 ? `<span class="r">Regen ${de(s.rain * 100)} %</span>` : '<span class="r dry">trocken</span>') : '';
+    if (!s.light) return `<div class="sg dark"><small>${s.name}</small><b>dunkel</b>${rain}</div>`;
+    const a = (.08 + .62 * (s.sun || 0)).toFixed(2);
+    return `<div class="sg${best === j ? ' best' : ''}" style="background:rgba(255,176,0,${a})"><small>${s.name}${best === j ? ' ★' : ''}</small><b>☀ ${nn(s.sun) ? de(s.sun * 100) + ' %' : '–'}</b>${rain}</div>`;
+  }).join('')}</div>`;
+}
 function dayKind(d, cc, hrs) {
   const snow = hrs ? hrs.some(c => (c.sn || 0) > .1 && c.t <= 1) : false;
   const th = hrs ? hrs.some(c => (c.thunder || 0) >= .35 && c.pop >= .4) : false;
@@ -587,7 +654,7 @@ function dayKind(d, cc, hrs) {
 function processEns(d) {
   const T = d.hourly.time.map(t => t * 1000);
   const keys = Object.keys(d.hourly).filter(k => k.startsWith('temperature_2m'));
-  const members = keys.map(k => ({tk: k, pk: k.replace('temperature_2m', 'precipitation'), model: Object.keys(ENS).find(s => k.endsWith(s))})).filter(m => m.model);
+  const members = keys.map(k => ({tk: k, pk: k.replace('temperature_2m', 'precipitation'), sk: k.replace('temperature_2m', 'sunshine_duration'), model: Object.keys(ENS).find(s => k.endsWith(s))})).filter(m => m.model);
   const cnt = {}; for (const m of members) cnt[m.model] = (cnt[m.model] || 0) + 1;
   const days = new Map(); T.forEach((t, i) => { const dk = dayKey(t); if (!days.has(dk)) days.set(dk, []); days.get(dk).push(i); });
   const out = [], today = dayKey(Date.now());
@@ -605,6 +672,13 @@ function processEns(d) {
     const sw = w.reduce((a, b) => a + b, 0);
     const P = (arr, q) => wpct(arr, w, q);
     const day = {dk, ms: T[ix[0]], n: mx.length, models: Object.keys(present), tmax: [P(mx, .1), P(mx, .5), P(mx, .9)], tmin: [P(mn, .1), P(mn, .5), P(mn, .9)], pop: ps.reduce((a, v, i) => a + (v >= .5 ? w[i] : 0), 0) / sw, p50: P(ps, .5), p90: P(ps, .9)};
+    // Tageszeiten aus allen Läufen
+    const list = T.map((t, i) => ({h: Math.round(t / HOUR), i}));
+    const mem = members.map((m, k) => ({w: (ENS[m.model].w / tw / cnt[m.model]) * (present[m.model] ? 1 : 0), sd: x => d.hourly[m.sk]?.[x.i], pr: x => d.hourly[m.pk]?.[x.i]})).filter(m => m.w > 0);
+    day.segs = SEGS.map(sg => { const slots = slotsFor(dk, sg, list); if (!slots.length) return {name: sg.name, missing: true}; return {name: sg.name, past: slots.every(x => x.past), ...segAgg(mem, slots)}; });
+    const dayList = list.filter(x => slotMeta(x.h).dk === dk);
+    const sunTot = members.map(m => { let s = 0, n = 0; for (const x of dayList) { const v = d.hourly[m.sk]?.[x.i]; if (nn(v)) { n++; s += v; } } return n >= 20 ? s / 3600 : null; });
+    day.sunH = wpct(sunTot, members.map(m => present[m.model] ? ENS[m.model].w / tw / cnt[m.model] : 0), .5);
     const spr = day.tmax[2] - day.tmax[0]; day.conf = spr < 3 ? 2 : spr < 6 ? 1 : 0; if (day.pop > .3 && day.pop < .7) day.conf = Math.max(0, day.conf - 1);
     out.push(day);
   }
@@ -837,6 +911,7 @@ function render3() {
     const used = new Set(d.hrs.flatMap(c => c.ids));
     h += `<div class="dcard"><div class="dhead">${icon(d.kind, 46)}<div><h3 style="margin:0">${relDay(d.ms)}, ${dmS(d.ms)}</h3><div class="mut" style="font-size:14px">${KTXT[d.kind]}</div></div><div class="t">${de(d.tmax)}° <small class="mut">/ ${de(d.tmin)}°</small></div></div>
       <div class="dsum"><span>Regen <b>${d.pop != null ? de(d.pop * 100) + ' %' : '–'}</b></span><span>Menge <b>${de(d.prSum, 1)} mm</b></span><span>Böen bis <b>${de(d.gust)} km/h</b></span>${confB(d.conf)}</div>
+      ${segHtml(segsDet(d.dk))}
       ${dayChart(d, lo, hi)}
       <div class="g3">${[0, 3, 6, 9, 12, 15, 18, 21].map(hh => { const c = d.all.find(x => hourOf(x.ms) === hh) ; return c ? `<div style="${c.h < Math.floor(Date.now() / HOUR) ? 'opacity:.4' : ''}"><small>${hh}h</small>${icon(kindOf(c, isDay(c.ms)), 26)}<b>${de(c.t)}°</b><div class="p">${c.pop >= .15 ? de(c.pop * 100) + '%' : '&nbsp;'}</div><small>${de(c.g80 ?? c.gust)}</small></div>` : '<div></div>'; }).join('')}</div>
       <div class="src">Unterste Zahl: Böen in km/h · ${used.size} Quellen an diesem Tag</div></div>`;
@@ -869,7 +944,7 @@ function render14() {
   const el = $('#v-14tage');
   const det = S.days.slice(0, 3).filter(d => !d.partial || d === S.days[0]);
   const rows = []; const seen = new Set();
-  for (const d of det) { rows.push({dk: d.dk, ms: d.ms, kind: d.kind, pop: d.pop, tmin: [null, d.tmin, null], tmax: [null, d.tmax, null], conf: d.conf, src: 'det', n: d.n, pr: d.prSum}); seen.add(d.dk); }
+  for (const d of det) { rows.push({dk: d.dk, ms: d.ms, kind: d.kind, pop: d.pop, tmin: [null, d.tmin, null], tmax: [null, d.tmax, null], conf: d.conf, src: 'det', n: d.n, pr: d.prSum, sd: segsDet(d.dk)}); seen.add(d.dk); }
   const ensRows = S.ens || [];
   for (const e of ensRows) {
     if (rows.length >= 14) break;
@@ -877,10 +952,10 @@ function render14() {
     if (seen.has(e.dk)) { const r = rows.find(x => x.dk === e.dk); r.tmin[0] = e.tmin[0]; r.tmin[2] = e.tmin[2]; r.tmax[0] = e.tmax[0]; r.tmax[2] = e.tmax[2]; r.ens = e; continue; }
     const cc = dd ? (dd.hrs.map(c => c.cc).filter(nn)) : [];
     const kind = dayKind({pop: e.pop, prSum: e.p50}, cc.length ? cc.reduce((a, b) => a + b, 0) / cc.length : 60, null);
-    rows.push({dk: e.dk, ms: e.ms, kind, pop: e.pop, tmin: e.tmin, tmax: e.tmax, conf: e.conf, src: 'ens', n: e.n, ens: e, pr: e.p50});
+    rows.push({dk: e.dk, ms: e.ms, kind, pop: e.pop, tmin: e.tmin, tmax: e.tmax, conf: e.conf, src: 'ens', n: e.n, ens: e, pr: e.p50, sd: e.segs ? {segs: e.segs, sunH: e.sunH} : segsDet(e.dk)});
     seen.add(e.dk);
   }
-  if (!S.ens) for (const d of S.days.slice(3)) { if (rows.length >= 14) break; if (seen.has(d.dk)) continue; rows.push({dk: d.dk, ms: d.ms, kind: d.kind, pop: d.pop, tmin: [null, d.tmin, null], tmax: [null, d.tmax, null], conf: d.conf, src: 'det', n: d.n, pr: d.prSum}); }
+  if (!S.ens) for (const d of S.days.slice(3)) { if (rows.length >= 14) break; if (seen.has(d.dk)) continue; rows.push({dk: d.dk, ms: d.ms, kind: d.kind, pop: d.pop, tmin: [null, d.tmin, null], tmax: [null, d.tmax, null], conf: d.conf, src: 'det', n: d.n, pr: d.prSum, sd: segsDet(d.dk)}); }
   if (!rows.length) { el.innerHTML = errBox() + '<div class="skel"></div>'; return; }
   const vals = rows.flatMap(r => [...r.tmin, ...r.tmax]).filter(nn); const lo = Math.floor(Math.min(...vals)), hi = Math.ceil(Math.max(...vals));
   const P = v => ((v - lo) / Math.max(1, hi - lo) * 100).toFixed(1);
@@ -891,11 +966,11 @@ function render14() {
     const col = r.conf == null ? 'var(--cloud2)' : ['var(--bad)', 'var(--warn)', 'var(--ok)'][r.conf];
     h += `<details class="r14"><summary><div class="d">${i === 0 && dayKey(Date.now()) === r.dk ? 'Heute' : wdS(r.ms)}<small>${dmS(r.ms)}</small></div>${icon(r.kind, 32)}<div class="pp">${r.pop != null && r.pop >= .1 ? de(r.pop * 100) + '%' : ''}</div>
       <div class="rng"><span class="lo">${de(r.tmin[1])}°</span><div class="bar">${u}<i class="c" style="left:${P(r.tmin[1])}%;width:${Math.max(2, P(r.tmax[1]) - P(r.tmin[1])).toFixed(1)}%"></i></div><span class="hi2">${de(r.tmax[1])}°</span></div>
-      <span class="cdot" style="background:${col}" title="Sicherheit"></span></summary>
-      <div class="more">${KTXT[r.kind]} · Regenwahrscheinlichkeit (≥ 0,5 mm) ${r.pop != null ? de(r.pop * 100) + ' %' : '–'} · Menge ${r.ens ? `wahrscheinlich ${de(r.ens.p50, 1)} mm, im ungünstigen Fall ${de(r.ens.p90, 1)} mm` : de(r.pr, 1) + ' mm'}<br>
+      <span class="cdot" style="background:${col}" title="Sicherheit"></span>${segHtml(r.sd)}</summary>
+      <div class="more">${KTXT[r.kind]}${r.sd && nn(r.sd.sunH) ? ` · Sonne insgesamt ca. ${de(r.sd.sunH, r.sd.sunH < 3 ? 1 : 0)} Std.` : ''} · Regenwahrscheinlichkeit (≥ 0,5 mm) ${r.pop != null ? de(r.pop * 100) + ' %' : '–'} · Menge ${r.ens ? `wahrscheinlich ${de(r.ens.p50, 1)} mm, im ungünstigen Fall ${de(r.ens.p90, 1)} mm` : de(r.pr, 1) + ' mm'}<br>
       ${r.ens ? `Höchstwert ${de(r.tmax[0])}° bis ${de(r.tmax[2])}°, Tiefstwert ${de(r.tmin[0])}° bis ${de(r.tmin[2])}° (80 % der Läufe) · ${r.ens.n} Läufe aus ${r.ens.models.map(m => ENS[m].name).join(', ')}` : `Konsens aus ${r.n} Quellen`} · Sicherheit ${r.conf != null ? CONF[r.conf][0] : '–'}</div></details>`;
   });
-  h += `<div class="src" style="margin-top:12px">Balken: wahrscheinlichster Bereich Tief → Hoch · helle Fläche: Spanne, in der 80 % der Ensemble-Läufe liegen · Punkt: Sicherheit (grün hoch, orange mittel, rot gering)</div>`;
+  h += `<div class="src" style="margin-top:12px">Tageszeiten: ☀ = Chance auf Sonne (Anteil der Stunden mit mind. 20 Min. Sonne, über alle Modelle bzw. Läufe), je kräftiger das Gelb, desto sonniger · ★ = beste Tageszeit · Regen = Chance auf mind. 0,2 mm im Abschnitt · Vormittag 6–12, Nachmittag 12–17, Abend 17–22 Uhr<br>Balken: wahrscheinlichster Bereich Tief → Hoch · helle Fläche: Spanne, in der 80 % der Ensemble-Läufe liegen · Punkt: Sicherheit (grün hoch, orange mittel, rot gering)</div>`;
   el.innerHTML = h;
 }
 function arrow(az) { return `<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${az + 180}deg)"><path d="M12 3l5 14-5-3-5 3z" fill="#f59f00"/></svg>`; }
@@ -953,7 +1028,7 @@ function renderInfo() {
 
 // ============ Ort & Bedienung ============
 function setLoc(loc) {
-  S.loc = {name: loc.name, lat: +loc.lat, lon: +loc.lon}; ls('wx.loc', S.loc); sunCache.clear();
+  S.loc = {name: loc.name, lat: +loc.lat, lon: +loc.lon}; ls('wx.loc', S.loc); sunCache.clear(); KC.clear();
   S.cons = []; S.days = []; S.ens = null; S.radar = null; S.src = {};
   closeSheet(); renderStamp();
   for (const id of ['v-jetzt', 'v-3tage', 'v-14tage', 'v-drohne']) $('#' + id).innerHTML = '<div class="skel"></div><div class="skel"></div>';
