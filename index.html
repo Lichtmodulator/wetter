@@ -1104,7 +1104,7 @@ function renderInfo() {
       <div class="src">±-Wert = durchschnittliche Abweichung der Temperatur. Regen-Treffer = Anteil der 3-Stunden-Blöcke, in denen „Regen ja/nein“ stimmte. KNMI und DMI rechnen nur ca. 2,5 Tage selbst und zählen danach nicht mehr mit.</div></div>`;
   } else h += `<div class="card"><h3>Treffsicherheit</h3><p style="font-size:14px">Für diesen Ort ist gerade kein Rückblick möglich (keine DWD-Station in der Nähe oder Quelle nicht erreichbar). Alle Modelle zählen deshalb gleich.</p></div>`;
   h += `<div class="card"><h3>Datenquellen</h3><ul class="sl">${Object.entries(SRC_NAMES).map(([k, n]) => { const v = S.src[k]; return `<li><span>${v ? (v.ok ? '✅' : '⚠️') : '⏳'}</span><span>${esc(n)}</span><span>${v ? (v.ok ? hm(v.at) + ' Uhr' : esc(v.err)) : 'noch nicht geladen'}</span></li>`; }).join('')}</ul>
-    <div class="src">${S.bs?.mosSt ? `MOSMIX-Station: ${esc(titleCase(S.bs.mosSt.station_name))} (${de(S.bs.mosSt.distance / 1000)} km). ` : ''}Daten: Deutscher Wetterdienst (über Bright Sky, brightsky.dev) · Open-Meteo.com (CC BY 4.0) mit Modellen von DWD, ECMWF, UK Met Office, Météo-France, KNMI, DMI, NOAA, ECCC · NOAA SWPC · Karte © OpenStreetMap-Mitwirkende. Keine Gewähr.</div></div>`;
+    <div class="src">${S.bs?.mosSt ? `MOSMIX-Station: ${esc(titleCase(S.bs.mosSt.station_name))} (${de(S.bs.mosSt.distance / 1000)} km). ` : ''}Daten: Deutscher Wetterdienst (über Bright Sky, brightsky.dev) · Open-Meteo.com (CC BY 4.0) mit Modellen von DWD, ECMWF, UK Met Office, Météo-France, KNMI, DMI, NOAA, ECCC · NOAA SWPC · Karte © OpenStreetMap-Mitwirkende. Keine Gewähr. App-Version ${APP_V}.</div></div>`;
   h += `<div class="card"><h3>Ehrlich gesagt</h3><p style="font-size:14px;margin:6px 0 0">Keine App ist genauer als die Modelle, aus denen sie rechnet. Der Vorteil hier: mehrere Modelle gleichen Einzelfehler aus, die Gewichtung passt sich an deinen Ort an, und du siehst immer, wie sicher eine Vorhersage ist. Ab etwa Tag 7 sind es Tendenzen, keine genauen Werte.</p></div>`;
   el.innerHTML = h;
 }
@@ -1172,8 +1172,20 @@ function route() {
 addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
+// ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
+const APP_V = '2026-12-21-6';
+async function checkUpdate() {
+  try {
+    const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
+    if (j.v && j.v !== APP_V) {
+      let tried = null; try { tried = sessionStorage.getItem('wx.upd'); sessionStorage.setItem('wx.upd', j.v); } catch (e) {}
+      if (tried !== j.v) location.replace(location.pathname + '?v=' + encodeURIComponent(j.v) + location.hash);
+    }
+  } catch (e) {}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
 window.__wx = S;
-route(); renderStamp(); loadAll();
+route(); renderStamp(); loadAll(); checkUpdate();
 </script>
 </body>
 </html>
