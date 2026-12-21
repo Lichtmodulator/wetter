@@ -855,7 +855,7 @@ function dayChart(d, lo, hi) {
   const now = Date.now(); if (dayKey(now) === d.dk) { const x = pl + (hourOf(now) + new Date(now).getMinutes() / 60) / 23 * (W - pl - pr); s += `<rect x="${pl}" y="${top}" width="${Math.max(0, x - pl)}" height="${rb - top}" fill="var(--bg)" opacity=".55"/><line x1="${x}" x2="${x}" y1="${top}" y2="${rb}" stroke="var(--ink)" stroke-width="1" stroke-dasharray="2 3"/>`; }
   const maxP = Math.max(1, ...cs.map(c => c.pr || 0)), bw = (W - pl - pr) / 24 - 2;
   for (const c of cs) if ((c.pr || 0) >= .05) { const hh = Math.max(2, (c.pr / maxP) * (rb - tb - 6)); s += `<rect x="${X(c) - bw / 2}" y="${rb - hh}" width="${bw}" height="${hh}" rx="1.5" fill="#1c7ed6" opacity="${(.2 + .8 * c.pop).toFixed(2)}"/>`; }
-  s += `<line x1="${pl}" x2="${W - pr}" y1="${rb + .5}" y2="${rb + .5}" stroke="var(--line)"/><text x="${W - pr}" y="${tb + 10}" font-size="9" text-anchor="end" fill="var(--mut)">max ${de(maxP, 1)} mm/h</text>`;
+  s += `<line x1="${pl}" x2="${W - pr}" y1="${rb + .5}" y2="${rb + .5}" stroke="var(--line)"/>`;
   const band = cs.map(c => `${X(c)},${Y(c.tmax)}`).join(' ') + ' ' + cs.slice().reverse().map(c => `${X(c)},${Y(c.tmin)}`).join(' ');
   s += `<polygon points="${band}" fill="#ffa94d" opacity=".22"/>`;
   if (S.showModels) for (const m of [...MODELS, MOS]) { const p = cs.filter(c => nn(c.mt[m.id])); if (p.length > 2) s += `<polyline points="${p.map(c => `${X(c)},${Y(c.mt[m.id])}`).join(' ')}" fill="none" stroke="${m.col}" stroke-width="1.1" opacity=".8"/>`; }
