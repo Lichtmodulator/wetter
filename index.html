@@ -1080,18 +1080,29 @@ async function loadFc(force) {
   initMap(); if (!map) return;
   const key = S.loc.lat.toFixed(3) + ',' + S.loc.lon.toFixed(3);
   if (!force && S.fc && S.fc.key === key && Date.now() - S.fc.at < 30 * 60e3) { showFc(S.fc.idx ?? 0); fcBars(); fcProg(); return; }
-  $('#rTime').textContent = 'Vorhersage lädt …'; $('#rKind').textContent = '–'; $('#rKind').className = 'badge b-mut'; rLayer.setImg(null, null);
+  // Gespeicherten Lauf sofort zeigen, dann prüfen, ob der DWD einen neueren hat
+  let cRef = null; try { const k = Object.keys(localStorage).find(k => k.startsWith('wx-fc:') && k.endsWith(':' + key)); if (k) cRef = k.slice(6, k.length - key.length - 1); } catch (e) {}
+  if (cRef && !(S.fc && S.fc.key === key && S.fc.ref === cRef)) runFc(cRef, Date.parse(cRef) + 120 * HOUR, key, true);
+  else if (!S.fc || S.fc.key !== key) { $('#rTime').textContent = 'Vorhersage lädt …'; $('#rKind').textContent = '–'; $('#rKind').className = 'badge b-mut'; rLayer.setImg(null, null); }
   let range = null, ref = null;
   try {
     const r = await fetch(FC_CAP); if (!r.ok) throw new Error('HTTP ' + r.status); const t = await r.text();
     range = (t.match(/<Dimension name="time"[^>]*>([^<]*)</) || [])[1]; ref = (t.match(/<Dimension name="REFERENCE_TIME"[^>]*default="([^"]*)"/) || [])[1];
     if (!range || !ref) throw new Error('Zeitangaben fehlen');
-  } catch (e) { S.src.fcmap = {ok: false, at: Date.now(), err: 'DWD-Kartendienst nicht erreichbar (' + e.message + ')'}; S.fc = null; $('#rTime').textContent = 'Vorhersage nicht erreichbar'; $('#rSrc').textContent = 'DWD-Kartendienst (maps.dwd.de) gerade nicht erreichbar – bitte später erneut versuchen.'; renderInfo(); return; }
-  const refMs = Date.parse(ref), endMs = Math.min(Date.parse(range.split('/')[1] || ref), refMs + 120 * HOUR);
+  } catch (e) {
+    S.src.fcmap = {ok: false, at: Date.now(), err: 'DWD-Kartendienst nicht erreichbar (' + e.message + ')'};
+    if (S.fc && S.fc.key === key) { S.fc.offline = true; fcProg(); renderInfo(); return; }
+    S.fc = null; $('#rTime').textContent = 'Vorhersage nicht erreichbar'; $('#rSrc').textContent = 'DWD-Kartendienst (maps.dwd.de) gerade nicht erreichbar – bitte später erneut versuchen.'; renderInfo(); return;
+  }
+  if (S.fc && S.fc.key === key && S.fc.ref === ref) { S.fc.at = Date.now(); S.fc.offline = false; return; }
+  await runFc(ref, Math.min(Date.parse(range.split('/')[1] || ref), Date.parse(ref) + 120 * HOUR), key, false);
+}
+async function runFc(ref, endMs, key, fromCache) {
+  const refMs = Date.parse(ref), keepT = S.fc?.frames[S.fc.idx]?.t;
   const times = []; for (let t = Math.max(Math.ceil(Date.now() / (3 * HOUR)) * 3 * HOUR, refMs + 3 * HOUR); t <= endMs && times.length < 48; t += 3 * HOUR) times.push(t);
   const la = S.loc.lat, lo = S.loc.lon, box = `&subset=Lat(${(la - 2).toFixed(2)},${(la + 2).toFixed(2)})&subset=Long(${(lo - 3.2).toFixed(2)},${(lo + 3.2).toFixed(2)})&subset=REFERENCE_TIME("${ref}")`;
   const frames = times.map(t => ({t, url: `${FC_WCS}${box}&subset=time("${new Date(t).toISOString()}")`, img: null, here: null, st: 0}));
-  S.fc = {key, at: Date.now(), frames, ref, geo: null, idx: 0};
+  S.fc = {key, at: fromCache ? 0 : Date.now(), frames, ref, geo: null, idx: Math.max(0, frames.findIndex(f => f.t === keepT))};
   $('#rSlider').max = Math.max(0, frames.length - 1); fcBars();
   if (!frames.length) { $('#rTime').textContent = 'Keine Vorhersage verfügbar'; return; }
   const useGrid = (f, g) => {
@@ -1112,10 +1123,11 @@ async function loadFc(force) {
   // Zwischenspeicher je Modelllauf und Ort: derselbe Lauf wird nicht erneut geladen (Werte in 0,01 mm, ohne Rundungsfehler über 0,005 mm)
   const ck = 'wx-fc:' + ref + ':' + key; let cache = null;
   try { cache = JSON.parse(localStorage.getItem(ck) || 'null'); } catch (e) { cache = null; }
+  if (fromCache && !cache?.d) { if (S.fc?.frames === frames) S.fc = null; return; }
   if (cache?.d) frames.forEach(f => { const b = cache.d[f.t]; if (!b) return; try { const u8 = Uint8Array.from(atob(b), c => c.charCodeAt(0)), u16 = new Uint16Array(u8.buffer); useGrid(f, {...cache.g, v: Float32Array.from(u16, x => x / 100)}); } catch (e) {} });
   const pick = () => { let best = -1, bd = 1e9; frames.forEach((f, i) => { if (f.st || f.busy) return; const d = i >= S.fc.idx ? i - S.fc.idx : (S.fc.idx - i) * 3; if (d < bd) { bd = d; best = i; } }); return best; };
-  const first = frames[0].st ? null : frames[0]; if (first) { first.busy = true; await loadOne(first); }
-  if (S.fc?.frames !== frames) return; showFc(0); fcProg(); fcBars();
+  const first = frames[S.fc.idx].st ? null : frames[S.fc.idx]; if (first) { first.busy = true; await loadOne(first); }
+  if (S.fc?.frames !== frames) return; showFc(S.fc.idx); fcProg(); fcBars();
   const worker = async () => { for (let i; (i = pick()) >= 0;) { const f = frames[i]; f.busy = true; await loadOne(f); if (S.fc?.frames !== frames) return; fcProg(); fcBars(); if (rMode === 'fc' && f === frames[S.fc.idx]) showFc(S.fc.idx); } };
   await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
   if (S.fc?.frames !== frames) return;
@@ -1132,7 +1144,7 @@ async function loadFc(force) {
 }
 function fcProg() {
   const F = S.fc; if (!F || rMode !== 'fc') return; const done = F.frames.filter(f => f.st !== 0).length, bad = F.frames.filter(f => f.st === -1).length;
-  $('#rSrc').textContent = `Modellvorhersage DWD ICON-EU (Gitter ca. 7 km), Niederschlag (Regen/Schnee) als Summe je 3 Stunden · Modelllauf ${hm(Date.parse(F.ref))} Uhr, ${dmS(Date.parse(F.ref))} · Quelle: Deutscher Wetterdienst${done < F.frames.length ? ` · lade ${done}/${F.frames.length} …` : ''}${bad ? ` · ${bad} Karten fehlen` : ''}`;
+  $('#rSrc').textContent = `Modellvorhersage DWD ICON-EU (Gitter ca. 7 km), Niederschlag (Regen/Schnee) als Summe je 3 Stunden · Modelllauf ${hm(Date.parse(F.ref))} Uhr, ${dmS(Date.parse(F.ref))} · Quelle: Deutscher Wetterdienst${done < F.frames.length ? ` · lade ${done}/${F.frames.length} …` : ''}${bad ? ` · ${bad} Karten fehlen` : ''}${F.offline ? ' · Kartendienst gerade nicht erreichbar, gezeigt wird der zuletzt geladene Lauf' : ''}`;
 }
 function fcBars() {
   const F = S.fc, el = $('#fBars'); if (!el) return; if (!F || !F.frames.length) { el.innerHTML = ''; return; }
@@ -1480,7 +1492,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-21-20';
+const APP_V = '2026-12-21-21';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
