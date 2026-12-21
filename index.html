@@ -486,6 +486,28 @@ function processBS(d) {
   const sunId = Object.entries(sunSrcCnt).sort((a, b) => b[1] - a[1])[0]?.[0];
   return {obs, mos, sunSt: srcs.find(s => String(s.id) === sunId), mosSt: srcs.find(s => s.observation_type === 'forecast'), obsSt: srcs.find(s => s.observation_type === 'historical') || srcs.find(s => s.observation_type !== 'forecast')};
 }
+function rainBlocks(T, H, bs, from, to) {
+  const nowH = Math.floor(Date.now() / HOUR), out = [];
+  for (let i = 0; i + 2 < T.length; i += 3) {
+    if (T[i] < from || T[i] >= to || Math.round(T[i + 2] / HOUR) >= nowH) continue;
+    let o = 0, ok = true; for (let k = 0; k < 3; k++) { const r = bs.obs.get(Math.round(T[i + k] / HOUR)); if (!r || !nn(r.pr)) { ok = false; break; } o += r.pr; }
+    if (!ok) continue; const f = {};
+    for (const m of MODELS) { const a = H['precipitation_previous_day1_' + m.id]; if (!a) continue; let s2 = 0, okm = true; for (let k = 0; k < 3; k++) { if (!nn(a[i + k])) { okm = false; break; } s2 += a[i + k]; } if (okm) f[m.id] = s2; }
+    out.push({ms: T[i], y: o >= .2, f});
+  }
+  return out;
+}
+function rainCalib(blocks) {
+  // Faktor k je Modell: Modellwert × k ≥ 0,2 mm/3 h soll so oft vorkommen wie gemessen; gedämpft Richtung 1
+  const ev = blocks.filter(b => b.y).length, fr = blocks.length ? ev / blocks.length : 0, k = {};
+  for (const m of MODELS) {
+    const v = blocks.map(b => b.f[m.id]).filter(nn).sort((a, b) => b - a);
+    if (v.length < 40) { k[m.id] = 1; continue; }
+    const tau = Math.max(.05, v[Math.max(0, Math.round(fr * v.length) - 1)] ?? .2), tauS = (ev * tau + 5 * .2) / (ev + 5);
+    k[m.id] = clamp(.2 / tauS, .25, 1.5);
+  }
+  return k;
+}
 function verify(prev, bs) {
   // Vergleicht die Vorhersagen der letzten 30 Tage (1, 2, 3 Tage im Voraus) mit DWD-Messungen.
   // Neuere Tage zählen mehr: Gewicht halbiert sich alle 10 Tage.
@@ -525,6 +547,8 @@ function verify(prev, bs) {
     }
     res[m.id] = r;
   }
+  const kk = rainCalib(rainBlocks(T, H, bs, 0, now));
+  for (const m of MODELS) res[m.id].pk = kk[m.id];
   return res;
 }
 // ---- Erfolgskontrolle: Lernen auf Tag 30–15 zurück, blind testen auf den letzten 14 Tagen ----
@@ -563,6 +587,10 @@ function skillCheck(prev, bs) {
     const yes = o2 >= .2; let sw = 0, sy = 0, n = 0, ny = 0;
     for (const id of ids) { const p = H['precipitation_previous_day1_' + id]; let f = 0, okm = true; for (let k = 0; k < 3; k++) { if (!nn(p[i + k])) { okm = false; break; } f += p[i + k]; } if (!okm) continue; const fy = f >= .2; pHit[id].n++; if (fy === yes) pHit[id].h++; sw += wp[id]; if (fy) sy += wp[id]; n++; if (fy) ny++; }
     if (sw) { cHit.n++; if ((sy / sw >= .5) === yes) cHit.h++; mHit.n++; if ((ny / n >= .5) === yes) mHit.h++; } }
+  // Regen-Kalibrierung blind testen (gelernt auf Tag 30–15, geprüft an den letzten 14 Tagen)
+  const kTr = rainCalib(rainBlocks(T, H, bs, 0, cut)), tst = rainBlocks(T, H, bs, cut, now);
+  const rEval = (kf) => { let n = 0, h = 0, br = 0; for (const b of tst) { let sw = 0, sy = 0; for (const id of ids) { const f = b.f[id]; if (!nn(f)) continue; sw += wp[id]; if (f * (kf ? kTr[id] : 1) >= .2) sy += wp[id]; } if (!sw) continue; const pp = sy / sw; n++; if ((pp >= .5) === b.y) h++; br += (pp - (b.y ? 1 : 0)) ** 2; } return n ? {acc: h / n, brier: br / n} : null; };
+  const rNo = rEval(false), rCal = rEval(true);
   // Sonne pro Tag
   const sErr = Object.fromEntries(ids.map(id => [id, {n: 0, a: 0}])), csErr = {n: 0, a: 0}, csErrN = {n: 0, a: 0}, msErr = {n: 0, a: 0};
   const dks = new Set(); for (const id of ids) for (const [dk, e] of test[id].days) if (e.n >= 22 && e.ms >= cut) dks.add(dk);
@@ -571,9 +599,10 @@ function skillCheck(prev, bs) {
     if (sw && obs != null) { csErr.n++; csErr.a += Math.abs(sv / sw - obs); csErrN.n++; csErrN.a += Math.abs(svn / sw - obs); msErr.n++; msErr.a += Math.abs(sm / n - obs); } }
   const res = (e, k = 'a') => e.n ? e[k] / e.n : null;
   const cfg = {tBias: nn(res(cErr)) && nn(res(cErrN)) && res(cErr) < res(cErrN), sunCorr: !(nn(res(csErr)) && nn(res(csErrN)) && res(csErrN) < res(csErr)),
+    rainCal: !!(rNo && rCal && rCal.brier < rNo.brier), rNo, rCal,
     tWith: res(cErr), tWithout: res(cErrN), sWith: res(csErr), sWithout: res(csErrN)};
   const out = {cfg, t: {app: cfg.tBias ? res(cErr) : res(cErrN), mean: res(mErr), models: Object.fromEntries(ids.map(id => [id, res(tErr[id])]))},
-    p: {app: cHit.n ? cHit.h / cHit.n : null, mean: mHit.n ? mHit.h / mHit.n : null, models: Object.fromEntries(ids.map(id => [id, pHit[id].n ? pHit[id].h / pHit[id].n : null]))},
+    p: {app: cfg.rainCal && rCal ? rCal.acc : (cHit.n ? cHit.h / cHit.n : null), mean: mHit.n ? mHit.h / mHit.n : null, models: Object.fromEntries(ids.map(id => [id, pHit[id].n ? pHit[id].h / pHit[id].n : null]))},
     s: {app: cfg.sunCorr ? res(csErr) : res(csErrN), mean: res(msErr), models: Object.fromEntries(ids.map(id => [id, res(sErr[id])]))}, nT: cErr.n, nP: cHit.n, nS: csErr.n};
   for (const k of ['t', 'p', 's']) { const vals = Object.values(out[k].models).filter(nn), a = out[k].app; if (!nn(a)) continue;
     out[k].beat = k === 'p' ? vals.filter(v => v < a).length : vals.filter(v => v > a).length; out[k].of = vals.length;
@@ -593,6 +622,8 @@ function makeWeights(ver) {
   }
   return W;
 }
+// Regen-Korrektur: nur wenn sie im Blindtest geholfen hat
+function rainK(id) { return S.skill?.cfg?.rainCal ? (S.ver?.[id]?.pk ?? 1) : 1; }
 // Sonnen-Korrektur: halbiert die systematische Über-/Unterschätzung der letzten 30 Tage
 function sunF(id) { if (S.skill?.cfg?.sunCorr === false) return 1; const r = S.ver?.[id]?.s?.ratio; return nn(r) ? clamp(1 - .5 * (1 - r), .4, 1.3) : 1; }
 const ENS_BASE = {icon_seamless_eps: 'icon_seamless', ecmwf_ifs025_ensemble: 'ecmwf_ifs', ecmwf_aifs025_ensemble: 'ecmwf_aifs025_single', ncep_gefs_seamless: 'gfs_seamless'};
@@ -616,7 +647,7 @@ function consHour(h, ahead) {
     const M = S.om.models[m.id]; if (!nn(M.t[i])) continue;
     let t = M.t[i]; const b = S.ver?.[m.id]?.[lk]?.bias;
     if (nn(b) && ahead >= 0 && S.skill?.cfg?.tBias !== false) t -= .5 * clamp(b, -3, 3) * clamp((168 - ahead) / 96, 0, 1);
-    mem.push({id: m.id, w: wOf(lk, m.id, ahead), wg: wOf('g', m.id, ahead), wp: wOf('p', m.id, ahead), ws: wOf('s', m.id, ahead), t, at: M.at[i], rh: M.rh[i], pr: M.pr[i], sn: M.sn[i], wc: M.wc[i], cc: M.cc[i], cl: M.cl[i], cm: M.cm[i], ch: M.ch[i], vis: M.vis[i], ws: M.ws[i], gust: M.wg[i], wd: M.wd[i], w120: M.w120[i], cape: M.cape[i], sd: nn(M.sd[i]) ? M.sd[i] * sunF(m.id) : null});
+    mem.push({id: m.id, w: wOf(lk, m.id, ahead), wg: wOf('g', m.id, ahead), wp: wOf('p', m.id, ahead), ws: wOf('s', m.id, ahead), t, at: M.at[i], rh: M.rh[i], pr: nn(M.pr[i]) ? M.pr[i] * rainK(m.id) : null, sn: M.sn[i], wc: M.wc[i], cc: M.cc[i], cl: M.cl[i], cm: M.cm[i], ch: M.ch[i], vis: M.vis[i], ws: M.ws[i], gust: M.wg[i], wd: M.wd[i], w120: M.w120[i], cape: M.cape[i], sd: nn(M.sd[i]) ? M.sd[i] * sunF(m.id) : null});
   }
   const mo = S.bs?.mos.get(h);
   if (mo && nn(mo.t) && ahead >= 0) mem.push({id: 'mosmix', w: wMos(lk), wg: wMos('g'), wp: wMos('p'), ws: wMos('s'), t: mo.t, pr: mo.pr, pop: mo.pop, cc: mo.cc, vis: mo.vis, ws: mo.ws, gust: mo.wg, wd: mo.wd, sd: nn(mo.sun) ? mo.sun * 60 : null});
@@ -664,7 +695,7 @@ function buildDays() {
     const mem = [];
     if (S.om) for (const m of MODELS) {
       const M = S.om.models[m.id]; let s = 0, n = 0, mx = -99;
-      for (const c of hrs) { const i = S.om.idx.get(c.h); if (i == null || !nn(M.t[i])) continue; n++; s += M.pr[i] || 0; mx = Math.max(mx, c.mt[m.id] ?? M.t[i]); }
+      for (const c of hrs) { const i = S.om.idx.get(c.h); if (i == null || !nn(M.t[i])) continue; n++; s += (M.pr[i] || 0) * rainK(m.id); mx = Math.max(mx, c.mt[m.id] ?? M.t[i]); }
       if (n >= Math.min(18, hrs.length)) mem.push({s, mx, w: wOf('p', m.id, hrs[0].ahead)});
     }
     { let s = 0, n = 0, mx = -99; for (const c of hrs) { const r = S.bs?.mos.get(c.h); if (!r || !nn(r.t)) continue; n++; s += r.pr || 0; mx = Math.max(mx, r.t); } if (n >= Math.min(18, hrs.length)) mem.push({s, mx, w: wMos('p')}); }
@@ -717,7 +748,7 @@ function segsDet(dk) {
   const res = SEGS.map(sg => {
     const slots = slotsFor(dk, sg, list); if (!slots.length) return {name: sg.name, missing: true};
     const ahead = Math.max(0, slots[0].h - nowH);
-    const mem = MODELS.map(m => { const M = S.om.models[m.id]; return {w: wOf('p', m.id, ahead), ws: wOf('s', m.id, ahead), sd: x => nn(M.sd[x.i]) ? M.sd[x.i] * sunF(m.id) : null, pr: x => M.pr[x.i]}; });
+    const mem = MODELS.map(m => { const M = S.om.models[m.id]; return {w: wOf('p', m.id, ahead), ws: wOf('s', m.id, ahead), sd: x => nn(M.sd[x.i]) ? M.sd[x.i] * sunF(m.id) : null, pr: x => nn(M.pr[x.i]) ? M.pr[x.i] * rainK(m.id) : null}; });
     if (S.bs) mem.push({w: wMos('p'), ws: wMos('s'), sd: x => { const r = S.bs.mos.get(x.h); return r && nn(r.sun) ? r.sun * 60 : null; }, pr: x => { const r = S.bs.mos.get(x.h); return r ? r.pr : null; }});
     const ccs = slots.map(x => S.cmap?.get(x.h)?.cc).filter(nn);
     return {name: sg.name, past: slots.every(x => x.past), cc: ccs.length ? ccs.reduce((p, q) => p + q, 0) / ccs.length : null, ...segAgg(mem, slots)};
@@ -758,7 +789,7 @@ function blockStats_(dk, a, b, src) {
   let mem;
   if (E) mem = E.members.map(m => { const f = sunF(ENS_BASE[m.model]); return {w: ENS[m.model].w / E.cnt[m.model], sd: x => { const v = E.H[m.sk]?.[x.i]; return nn(v) ? v * f : null; }, pr: x => E.H[m.pk]?.[x.i], t: x => E.H[m.tk]?.[x.i]}; });
   else {
-    mem = S.om ? MODELS.map(m => { const M = S.om.models[m.id]; return {w: wOf('p', m.id, ahead), ws: wOf('s', m.id, ahead), sd: x => nn(M.sd[x.i]) ? M.sd[x.i] * sunF(m.id) : null, pr: x => M.pr[x.i]}; }) : [];
+    mem = S.om ? MODELS.map(m => { const M = S.om.models[m.id]; return {w: wOf('p', m.id, ahead), ws: wOf('s', m.id, ahead), sd: x => nn(M.sd[x.i]) ? M.sd[x.i] * sunF(m.id) : null, pr: x => nn(M.pr[x.i]) ? M.pr[x.i] * rainK(m.id) : null}; }) : [];
     if (S.bs) mem.push({w: wMos('p'), ws: wMos('s'), sd: x => { const r = S.bs.mos.get(x.h); return r && nn(r.sun) ? r.sun * 60 : null; }, pr: x => { const r = S.bs.mos.get(x.h); return r ? r.pr : null; }});
   }
   const ag = segAgg(mem, slots);
@@ -1245,7 +1276,7 @@ function skillHtml(full) {
     <div class="src" style="margin-top:0">Blindtest: Gewichte gelernt aus Tag 30–15 zurück, geprüft an den letzten 14 Tagen gegen DWD-Messungen. Vorhersagen jeweils 1 Tag im Voraus. DWD MOSMIX ist nicht dabei (kein Rückblick abrufbar).</div>
     <table class="vt"><thead><tr><th></th><th>App</th><th>Einfacher Mittelwert</th><th>Bestes Einzelmodell</th><th>App besser als</th></tr></thead><tbody>
     ${line('Temperatur', 't', v => '±' + de(v, 2) + ' °C')}${line('Regen ja/nein', 'p', v => de(v * 100) + ' %')}${line('Sonne pro Tag', 's', v => '±' + de(v, 1) + ' Std.')}</tbody></table>
-    ${K.cfg ? `<div style="font-size:13px;margin-top:8px"><b>Selbsttest-Entscheidungen:</b><br>Temperatur-Korrektur: <b>${K.cfg.tBias ? 'an' : 'aus'}</b> (mit ±${de(K.cfg.tWith, 2)} °C, ohne ±${de(K.cfg.tWithout, 2)} °C)<br>Sonnen-Korrektur: <b>${K.cfg.sunCorr ? 'an' : 'aus'}</b>${nn(K.cfg.sWith) ? ` (mit ±${de(K.cfg.sWith, 1)} Std., ohne ±${de(K.cfg.sWithout, 1)} Std.)` : ''}<br><span class="mut">Die App schaltet jede Korrektur nur ein, wenn sie im Blindtest geholfen hat – bei jedem Öffnen neu geprüft.</span></div>` : ''}
+    ${K.cfg ? `<div style="font-size:13px;margin-top:8px"><b>Selbsttest-Entscheidungen:</b><br>Temperatur-Korrektur: <b>${K.cfg.tBias ? 'an' : 'aus'}</b> (mit ±${de(K.cfg.tWith, 2)} °C, ohne ±${de(K.cfg.tWithout, 2)} °C)<br>Sonnen-Korrektur: <b>${K.cfg.sunCorr ? 'an' : 'aus'}</b>${nn(K.cfg.sWith) ? ` (mit ±${de(K.cfg.sWith, 1)} Std., ohne ±${de(K.cfg.sWithout, 1)} Std.)` : ''}<br>Regen-Korrektur: <b>${K.cfg.rainCal ? 'an' : 'aus'}</b>${K.cfg.rNo && K.cfg.rCal ? ` (Treffer mit ${de(K.cfg.rCal.acc * 100)} %, ohne ${de(K.cfg.rNo.acc * 100)} % · Brier-Score mit ${de(K.cfg.rCal.brier, 3)}, ohne ${de(K.cfg.rNo.brier, 3)}, kleiner = besser)` : ''}<br><span class="mut">Die App schaltet jede Korrektur nur ein, wenn sie im Blindtest geholfen hat – bei jedem Öffnen neu geprüft.</span></div>` : ''}
     <div class="src">Temperatur und Sonne: durchschnittliche Abweichung (kleiner = besser). Regen: Trefferquote in 3-Stunden-Blöcken (größer = besser). „Einfacher Mittelwert“ = alle Modelle gleich gewichtet, ohne Korrektur.</div></div>`;
 }
 function renderInfo() {
@@ -1262,7 +1293,7 @@ function renderInfo() {
       <table class="vt"><thead><tr><th>Modell</th><th>Temp.-Fehler 1 Tag vorher</th><th>Regen-Treffer</th><th>Sonne pro Tag</th><th>Gewicht Temp. / Sonne</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td><b>${esc(r.m.name)}</b><br><small>${esc(r.m.org)}</small><span class="wb" style="width:${(r.w / wmax * 100).toFixed(0)}%;background:${r.m.col}"></span></td><td>${r.v.t1 ? '±' + de(r.v.t1.mae, 1) + ' °C' : '–'}${r.v.t1 ? `<br><small>${r.v.t1.bias > 0 ? 'zu warm' : 'zu kalt'} ${de(Math.abs(r.v.t1.bias), 1)}</small>` : ''}</td><td>${r.v.p ? de(r.v.p.acc * 100) + ' %' : '–'}</td><td>${r.v.s ? '±' + de(r.v.s.mae, 1) + ' Std.' + `<br><small>${r.v.s.bias > 0 ? 'zu sonnig' : 'zu trüb'} ${de(Math.abs(r.v.s.bias), 1)}</small>` : '–'}</td><td>${de(r.w * 100)} % / ${de(S.W.s[r.m.id] * 100)} %</td></tr>`).join('')}
       <tr><td><b>DWD MOSMIX</b><br><small>Stationsprognose, kein Rückblick abrufbar</small></td><td colspan="3"><small>zählt so viel wie das beste Modell</small></td><td>–</td></tr></tbody></table>
-      <div class="src">Temp.-Fehler = durchschnittliche Abweichung der Temperatur. Regen-Treffer = Anteil der 3-Stunden-Blöcke, in denen „Regen ja/nein“ stimmte. Sonne pro Tag = durchschnittliche Abweichung der Sonnenstunden je Tag (1 Tag im Voraus). Wer systematisch zu sonnig oder zu trüb rechnet, wird zur Hälfte korrigiert – auch die Ensemble-Läufe desselben Wetterdienstes. KNMI und DMI rechnen nur ca. 2,5 Tage selbst und zählen danach nicht mehr mit.</div></div>`;
+      <div class="src">Temp.-Fehler = durchschnittliche Abweichung der Temperatur. Regen-Treffer = Anteil der 3-Stunden-Blöcke, in denen „Regen ja/nein“ stimmte. Sonne pro Tag = durchschnittliche Abweichung der Sonnenstunden je Tag (1 Tag im Voraus). Wer systematisch zu sonnig oder zu trüb rechnet, wird zur Hälfte korrigiert – auch die Ensemble-Läufe desselben Wetterdienstes. Regen-Korrektur: Die Regenschwelle jedes Modells wird so angepasst, dass es so oft Regen meldet, wie tatsächlich gemessen wurde (gedämpft; nur Tage 1–3). KNMI und DMI rechnen nur ca. 2,5 Tage selbst und zählen danach nicht mehr mit.</div></div>`;
   } else h += `<div class="card"><h3>Treffsicherheit</h3><p style="font-size:14px">Für diesen Ort ist gerade kein Rückblick möglich (keine DWD-Station in der Nähe oder Quelle nicht erreichbar). Alle Modelle zählen deshalb gleich.</p></div>`;
   h += `<div class="card"><h3>Datenquellen</h3><ul class="sl">${Object.entries(SRC_NAMES).map(([k, n]) => { const v = S.src[k]; return `<li><span>${v ? (v.ok ? '✅' : '⚠️') : '⏳'}</span><span>${esc(n)}</span><span>${v ? (v.ok ? hm(v.at) + ' Uhr' : esc(v.err)) : 'noch nicht geladen'}</span></li>`; }).join('')}</ul>
     <div class="src">${S.bs?.mosSt ? `MOSMIX-Station: ${esc(titleCase(S.bs.mosSt.station_name))} (${de(S.bs.mosSt.distance / 1000)} km). ` : ''}Daten: Deutscher Wetterdienst (über Bright Sky, brightsky.dev) · Open-Meteo.com (CC BY 4.0) mit Modellen von DWD, ECMWF, UK Met Office, Météo-France, KNMI, DMI, NOAA, ECCC · NOAA SWPC · Karte © OpenStreetMap-Mitwirkende. Keine Gewähr. App-Version ${APP_V}.</div></div>`;
@@ -1335,7 +1366,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-21-14';
+const APP_V = '2026-12-21-15';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
