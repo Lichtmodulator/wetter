@@ -3,22 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>WetterKonsens</title>
+<title>Sucrow Wetter</title>
 <meta name="description" content="Wetter-App, die DWD und neun weitere Wettermodelle zu einer gewichteten Konsens-Vorhersage bündelt – mit Regenradar, 14-Tage-Ensemble sowie Drohnen- und Foto-Check.">
 <meta name="theme-color" content="#1663d6">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Wetter">
+<meta name="apple-mobile-web-app-title" content="Sucrow Wetter">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="preconnect" href="https://api.open-meteo.com">
 <link rel="preconnect" href="https://api.brightsky.dev">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
+@font-face{font-family:Inter;font-style:normal;font-weight:400;font-display:swap;src:url(fonts/inter-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:Inter;font-style:normal;font-weight:500;font-display:swap;src:url(fonts/inter-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:Inter;font-style:normal;font-weight:600;font-display:swap;src:url(fonts/inter-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:Inter;font-style:normal;font-weight:700;font-display:swap;src:url(fonts/inter-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:Inter;font-style:normal;font-weight:800;font-display:swap;src:url(fonts/inter-latin-800-normal.woff2) format('woff2')}
 :root{color-scheme:light dark;--bg:#fff;--card:#f2f5f9;--card2:#e8edf4;--ink:#0f1b2d;--mut:#5a6a7e;--line:#e1e7ef;--sky:#1663d6;--sun:#ffb000;--rain:#1c7ed6;--ok:#2b9348;--warn:#e8890c;--bad:#d62828;--cloud:#c3cedc;--cloud2:#8796ab}
 @media (prefers-color-scheme:dark){:root{--bg:#0a1020;--card:#121b2d;--card2:#1a253b;--ink:#e8eef7;--mut:#94a4b9;--line:#223049;--sky:#5b9dff;--cloud:#a7b5c8;--cloud2:#6b7b92}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -1156,6 +1159,7 @@ function renderNow() {
   }
   const tm = S.days.find(d => d.dk === dayKey(Date.now() + 864e5));
   if (tm) h += `<div class="card"><div class="dhead">${icon(tm.kind, 44)}<div><h3 style="margin:0">Morgen, ${dmS(tm.ms)}</h3><div class="mut" style="font-size:14px">${KTXT[tm.kind]} · Regen ${tm.pop != null ? de(tm.pop * 100) + ' %' : '–'} · Böen bis ${de(tm.gust)} km/h</div></div><div class="t">${de(tm.tmax)}°<br><small class="mut">${de(tm.tmin)}°</small></div></div></div>`;
+  h += `<div class="src" style="text-align:center;margin:22px 0 4px">Sucrow Wetter · privates Projekt · ohne Gewähr<br>Daten: Deutscher Wetterdienst, Open-Meteo (CC BY 4.0), NOAA · Karte © OpenStreetMap</div>`;
   el.innerHTML = h;
 }
 const titleCase = s => s.toLowerCase().replace(/(^|[\s-(])\S/g, m => m.toUpperCase());
@@ -1296,7 +1300,7 @@ function renderInfo() {
       <div class="src">Temp.-Fehler = durchschnittliche Abweichung der Temperatur. Regen-Treffer = Anteil der 3-Stunden-Blöcke, in denen „Regen ja/nein“ stimmte. Sonne pro Tag = durchschnittliche Abweichung der Sonnenstunden je Tag (1 Tag im Voraus). Wer systematisch zu sonnig oder zu trüb rechnet, wird zur Hälfte korrigiert – auch die Ensemble-Läufe desselben Wetterdienstes. Regen-Korrektur: Die Regenschwelle jedes Modells wird so angepasst, dass es so oft Regen meldet, wie tatsächlich gemessen wurde (gedämpft; nur Tage 1–3). KNMI und DMI rechnen nur ca. 2,5 Tage selbst und zählen danach nicht mehr mit.</div></div>`;
   } else h += `<div class="card"><h3>Treffsicherheit</h3><p style="font-size:14px">Für diesen Ort ist gerade kein Rückblick möglich (keine DWD-Station in der Nähe oder Quelle nicht erreichbar). Alle Modelle zählen deshalb gleich.</p></div>`;
   h += `<div class="card"><h3>Datenquellen</h3><ul class="sl">${Object.entries(SRC_NAMES).map(([k, n]) => { const v = S.src[k]; return `<li><span>${v ? (v.ok ? '✅' : '⚠️') : '⏳'}</span><span>${esc(n)}</span><span>${v ? (v.ok ? hm(v.at) + ' Uhr' : esc(v.err)) : 'noch nicht geladen'}</span></li>`; }).join('')}</ul>
-    <div class="src">${S.bs?.mosSt ? `MOSMIX-Station: ${esc(titleCase(S.bs.mosSt.station_name))} (${de(S.bs.mosSt.distance / 1000)} km). ` : ''}Daten: Deutscher Wetterdienst (über Bright Sky, brightsky.dev) · Open-Meteo.com (CC BY 4.0) mit Modellen von DWD, ECMWF, UK Met Office, Météo-France, KNMI, DMI, NOAA, ECCC · NOAA SWPC · Karte © OpenStreetMap-Mitwirkende. Keine Gewähr. App-Version ${APP_V}.</div></div>`;
+    <div class="src">${S.bs?.mosSt ? `MOSMIX-Station: ${esc(titleCase(S.bs.mosSt.station_name))} (${de(S.bs.mosSt.distance / 1000)} km). ` : ''}Daten: Deutscher Wetterdienst (über Bright Sky, brightsky.dev) · Open-Meteo.com (CC BY 4.0) mit Modellen von DWD, ECMWF, UK Met Office, Météo-France, KNMI, DMI, NOAA, ECCC · NOAA SWPC · Karte © OpenStreetMap-Mitwirkende. Sucrow Wetter ist ein privates Projekt, ohne Gewähr. Schrift: Inter (SIL Open Font License), lokal ausgeliefert. App-Version ${APP_V}.</div></div>`;
   h += `<div class="card"><h3>Ehrlich gesagt</h3><p style="font-size:14px;margin:6px 0 0">Keine App ist genauer als die Modelle, aus denen sie rechnet. Der Vorteil hier: mehrere Modelle gleichen Einzelfehler aus, die Gewichtung passt sich an deinen Ort an, und du siehst immer, wie sicher eine Vorhersage ist. Ab etwa Tag 7 sind es Tendenzen, keine genauen Werte.</p></div>`;
   el.innerHTML = h;
 }
@@ -1366,7 +1370,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-21-15';
+const APP_V = '2026-12-21-16';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();

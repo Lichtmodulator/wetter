@@ -1,6 +1,6 @@
 {
-  "name": "WetterKonsens",
-  "short_name": "Wetter",
+  "name": "Sucrow Wetter",
+  "short_name": "Sucrow Wetter",
   "description": "DWD und neun weitere Wettermodelle als gewichteter Konsens – mit Radar, 14 Tagen sowie Drohnen- und Foto-Check.",
   "start_url": "./",
   "scope": "./",
@@ -9,7 +9,16 @@
   "theme_color": "#1663d6",
   "lang": "de",
   "icons": [
-    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
-    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
   ]
 }
