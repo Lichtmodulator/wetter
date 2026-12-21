@@ -107,6 +107,8 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 .strip .h small{display:block;font-size:12px}
 .strip .h b{display:block;font-size:16px}
 .strip .h .p{font-size:12px;color:var(--rain);font-weight:700;min-height:16px}
+.pq{font-size:10px;color:var(--mut);font-weight:500;line-height:1.1;white-space:nowrap}.strip .h .pq{min-height:11px}
+.r14 .pp .pq{display:block}.qq{font-size:10.5px;color:var(--mut);font-weight:500;margin-left:5px}
 </style>
 <section class="view" id="v-jetzt" aria-label="Jetzt"><div class="skel"></div><div class="skel"></div></section>
 
@@ -120,6 +122,7 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 .chart{display:block;width:100%;height:auto;margin-top:6px}
 .g3{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;text-align:center;font-size:12px;margin-top:4px}
 .g3 b{display:block;font-size:14px}
+.g3>div>small:first-child{display:block}.g3 svg{display:block;margin:0 auto}
 .g3 .p{color:var(--rain);font-weight:700}
 .legend{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;margin-top:6px}
 .legend i{display:inline-block;width:12px;height:3px;border-radius:2px;vertical-align:middle;margin-right:4px}
@@ -672,6 +675,7 @@ function consHour(h, ahead) {
     h, ms: h * HOUR, ahead, n: mem.length, t, spread: Math.sqrt(sv / sw), tmin: Math.min(...ts), tmax: Math.max(...ts),
     at: avg('at'), rh: avg('rh'), pr: avg('pr', 'wp'), sn: avg('sn', 'wp'),
     pop: share(m => nn(m.pop) ? m.pop / 100 : nn(m.pr) ? (m.pr >= .1 ? 1 : 0) : null, 'wp'),
+    rY: mem.filter(m => nn(m.pop) ? m.pop >= 50 : nn(m.pr) && m.pr >= .1).length, rN: mem.filter(m => nn(m.pop) || nn(m.pr)).length,
     sd: avg('sd', 'ws'), cc: avg('cc'), cl: avg('cl'), cm: avg('cm'), ch: avg('ch'), ws: avg('ws', 'wg'), gust: avg('gust', 'wg'),
     g80: wpct(mem.map(m => m.gust), mem.map(m => m.wg), .8), w120: avg('w120', 'wg'),
     wd: (x || y) ? (Math.atan2(x, y) * 180 / Math.PI + 360) % 360 : null,
@@ -709,9 +713,9 @@ function buildDays() {
       if (n >= Math.min(18, hrs.length)) mem.push({s, mx, w: wOf('p', m.id, hrs[0].ahead)});
     }
     { let s = 0, n = 0, mx = -99; for (const c of hrs) { const r = S.bs?.mos.get(c.h); if (!r || !nn(r.t)) continue; n++; s += r.pr || 0; mx = Math.max(mx, r.t); } if (n >= Math.min(18, hrs.length)) mem.push({s, mx, w: wMos('p')}); }
-    let pop = null, conf = null;
+    let pop = null, conf = null, popY = 0, popN = 0;
     if (mem.length) {
-      const sw = mem.reduce((a, m) => a + m.w, 0); pop = mem.reduce((a, m) => a + m.w * (m.s >= .5 ? 1 : 0), 0) / sw;
+      const sw = mem.reduce((a, m) => a + m.w, 0); pop = mem.reduce((a, m) => a + m.w * (m.s >= .5 ? 1 : 0), 0) / sw; popY = mem.filter(m => m.s >= .5).length; popN = mem.length;
       const mxs = mem.map(m => m.mx); const mean = mxs.reduce((a, b) => a + b, 0) / mxs.length;
       const sd = Math.sqrt(mxs.reduce((a, b) => a + (b - mean) ** 2, 0) / mxs.length);
       conf = sd < 1 ? 2 : sd < 2.2 ? 1 : 0; if (pop > .3 && pop < .7) conf = Math.max(0, conf - 1);
@@ -721,7 +725,7 @@ function buildDays() {
     const ccm = (dayH.length ? dayH : hrs).map(c => c.cc).filter(nn);
     const prSum = hrs.reduce((a, c) => a + (c.pr || 0), 0);
     const g = hrs.map(c => c.g80 ?? c.gust).filter(nn);
-    const day = {dk, ms: hrs[0].ms, hrs, all, tmax: Math.max(...temps), tmin: Math.min(...temps), prSum, pop, conf, gust: g.length ? Math.max(...g) : null, n: Math.max(...hrs.map(c => c.n)), partial: hrs.length < 20};
+    const day = {dk, ms: hrs[0].ms, hrs, all, tmax: Math.max(...temps), tmin: Math.min(...temps), prSum, pop, popY, popN, conf, gust: g.length ? Math.max(...g) : null, n: Math.max(...hrs.map(c => c.n)), partial: hrs.length < 20};
     day.kind = dayKind(day, ccm.length ? ccm.reduce((a, b) => a + b, 0) / ccm.length : 50, hrs);
     days.push(day);
   }
@@ -840,7 +844,7 @@ function dayDetail(dk, sd, far, src) {
   const gmax = Math.max(...blocks.map(b => b.gust).filter(nn), 0), mmSum = blocks.reduce((p, b) => p + (b.mm || 0), 0);
   let h = `<div class="ddh"><div><span class="ico">${ICS}</span><b>${de(sunSum, 1)} Std.</b><small>${partial ? 'Sonne noch' : 'Sonne'}</small></div><div><b>${T(ev.riseUp)}</b><small>Aufgang</small></div><div><b>${T(ev.riseDown)}</b><small>Untergang</small></div><div><b>${de(gmax)}</b><small>Böen km/h</small></div></div>`;
   h += blocks.map(b => `<div class="b3${b.light ? '' : ' nt'}"><div class="tt"><small>${pad2(b.a)}:00 –</small><b>${pad2(b.a + 3)}:00</b></div>${icon(b.kind, 40)}<div class="tp">${de(b.t)}°</div>
-    <div class="mm"><span class="s">${ICS} ${b.lightN ? de(b.sunMin) + ' min' : '–'}</span><span class="p">${ICR} ${nn(b.rain) ? de(b.rain * 100) + ' %' : '–'}</span><span class="p">${ICR} ${nn(b.mm) ? de(b.mm, 1) + ' mm' : '–'}</span></div>
+    <div class="mm"><span class="s">${ICS} ${b.lightN ? de(b.sunMin) + ' min' : '–'}${b.lightN && b.sN ? `<small class="qq">${qn(b.sY, b.sN)}</small>` : ''}</span><span class="p">${ICR} ${nn(b.rain) ? de(b.rain * 100) + ' %' : '–'}${b.rN ? `<small class="qq">${qn(b.rY, b.rN)}</small>` : ''}</span><span class="p">${ICR} ${nn(b.mm) ? de(b.mm, 1) + ' mm' : '–'}</span></div>
     <div class="wnd">${windArrow(b.wd)}<span><b>${de(b.ws)}</b> km/h<br><small>${comp8(b.wd)} · Böen ${de(b.gust)}</small></span></div></div>`).join('');
   h += `<div class="src">${src === 'ens' ? 'Sonne, Regen und Temperatur aus 173 Ensemble-Läufen, Wind aus den Einzelmodellen. ' : 'Aus 9 Modellen + DWD MOSMIX. '}${far ? 'Ab hier nur Tendenz. ' : ''}Werte sind Durchschnitte über alle Läufe: Stehen Sonne <i>und</i> Regen da, sind sich die Modelle uneinig → wechselhaft (Symbol mit Sonne und Regen). Sonne = erwartete Sonnenminuten im Block · Regen = Chance auf mind. 0,2 mm und erwartete Menge · Gesamt ${de(mmSum, 1)} mm</div>`;
   return `<div class="dd">${h}</div>`;
@@ -880,7 +884,7 @@ function alertHtml(compact) {
     const rng = x.best ? segRange({a: x.best.a, b: x.best.a + 3}, x.dk) : '';
     return `<button class="ai" data-day="${x.dk}"><span class="ad"><b>${relDayS(x.dk)}</b><small>${dmS(ms)}</small></span>${icon(x.kind || 'cloudy', 34)}
       <span class="am"><span class="badge ${RATE[x.rating][1]}">${RATE[x.rating][0]}</span>${x.rating >= 1 && rng ? ` <b>${rng}</b>` : ''}<br>
-      <small>☀ ca. ${de(x.sunH, 1)} Std. von ${de(x.lightH)} · Regen ${de(x.rain * 100)} %${x.i >= 7 ? ' · Tendenz' : x.conf != null ? ' · Sicherheit ' + CONF[x.conf][0] : ''}</small></span></button>`;
+      <small>☀ ca. ${de(x.sunH, 1)} Std. von ${de(x.lightH)} · Regen ${de(x.rain * 100)} %${x.i >= 7 ? ' · Tendenz' : x.conf != null ? ' · Sicherheit ' + CONF[x.conf][0] : ''}${x.best && x.best.sN && rng ? `<br>${x.best.sN > 12 ? 'Läufe' : 'Quellen'}: ${ICS} ${qn(x.best.sY, x.best.sN)} · ${ICR} ${qn(x.best.rY, x.best.rN)}` : ''}</small></span></button>`;
   };
   const sec = (t, arr) => `<div class="aw"><div class="at">${t}</div>${arr.length ? (arr[0].rating === 0 ? `<div class="mut" style="font-size:13px;margin:2px 0 4px">Kein guter Sonnentag in Sicht – am ehesten:</div>` : '') + arr.map(item).join('') : '<div class="mut" style="font-size:13px">Keine Daten</div>'}</div>`;
   const top = A.all.filter(x => x.i < 7).sort((a, b) => b.score - a.score)[0];
@@ -897,7 +901,9 @@ function segRange(sg, dk) {
   if (rise != null && set != null && rise < b && set > a) { a = Math.max(a, rise); b = Math.min(b, set); }
   return `${hTxt(a)}–${hTxt(b)} Uhr`;
 }
-const SEG_NOTE = `<div class="src segnote">Prozent: nach Treffsicherheit der Quellen gewichtet. Punkte darunter: je Quelle einer (9 Modelle + DWD-MOSMIX), gefüllt = meldet überwiegend ${ICS} Sonne bzw. ${ICR} Regen ab 0,2 mm. Ab Tag 4 steht dort die Zahl der Ensemble-Läufe.</div>`;
+// kurze Quellen-Angabe zu einer Prozentzahl: „3/10“ bzw. „3 von 10 Quellen“
+function qn(y, n, long, unit) { if (!n) return ''; return long ? `${y} von ${n} ${unit || (n > 12 ? 'Läufen' : 'Quellen')}` : `${y}/${n}`; }
+const SEG_NOTE = `<div class="src segnote">Prozent: nach Treffsicherheit der Quellen gewichtet. Punkte darunter: je Quelle einer (9 Modelle + DWD-MOSMIX), gefüllt = meldet überwiegend ${ICS} Sonne bzw. ${ICR} Regen ab 0,2 mm. Ab Tag 4 steht dort die Zahl der Ensemble-Läufe. Kleine Zahlen wie „3/10“ neben anderen Prozenten bedeuten dasselbe: so viele Quellen bzw. Läufe melden es.</div>`;
 function segHtml(sd, dk) {
   if (!sd || !sd.segs) return '';
   const best = segBest(sd.segs);
@@ -941,7 +947,7 @@ function processEns(d) {
     const w = ws.map(k => ENS[k].w / tw / cnt[k]);
     const sw = w.reduce((a, b) => a + b, 0);
     const P = (arr, q) => wpct(arr, w, q);
-    const day = {dk, ms: T[ix[0]], n: mx.length, models: Object.keys(present), tmax: [P(mx, .1), P(mx, .5), P(mx, .9)], tmin: [P(mn, .1), P(mn, .5), P(mn, .9)], pop: ps.reduce((a, v, i) => a + (v >= .5 ? w[i] : 0), 0) / sw, p50: P(ps, .5), p90: P(ps, .9)};
+    const day = {dk, ms: T[ix[0]], n: mx.length, models: Object.keys(present), tmax: [P(mx, .1), P(mx, .5), P(mx, .9)], tmin: [P(mn, .1), P(mn, .5), P(mn, .9)], pop: ps.reduce((a, v, i) => a + (v >= .5 ? w[i] : 0), 0) / sw, popY: ps.filter(v => v >= .5).length, popN: ps.length, p50: P(ps, .5), p90: P(ps, .9)};
     // Tageszeiten aus allen Läufen
     const list = T.map((t, i) => ({h: Math.round(t / HOUR), i}));
     const mem = members.map((m, k) => { const f = sunF(ENS_BASE[m.model]); return {w: (ENS[m.model].w / tw / cnt[m.model]) * (present[m.model] ? 1 : 0), sd: x => { const v = d.hourly[m.sk]?.[x.i]; return nn(v) ? v * f : null; }, pr: x => d.hourly[m.pk]?.[x.i]}; }).filter(m => m.w > 0);
@@ -1279,7 +1285,7 @@ function renderNow() {
     h += `<div class="card nc"><h3>${esc(nc.msg)}</h3>${nc.sub ? `<div class="mut" style="font-size:14px">${esc(nc.sub)}</div>` : ''}<svg class="chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Regen am Standort in den nächsten 2 Stunden">${bars}</svg><div class="src">DWD-Regenradar genau an deinem Ort, alle 5 Min. · Radarlauf ${hm(nc.srcT)} Uhr · Vorhersage bis 2 Std. (hellere Balken)</div></div>`;
   } else h += `<div class="card"><h3>Radar-Kurzvorhersage nicht verfügbar</h3><div class="src">${esc(S.src.nc?.err || 'außerhalb des deutschen Radarverbunds?')}</div></div>`;
   const next = S.cons.filter(c => c.h >= nowH).slice(0, 25);
-  h += `<div class="card"><h3>Nächste 24 Stunden</h3><div class="strip">${next.map((c, i) => `<div class="h${i === 0 ? ' now' : ''}"><small>${i === 0 ? 'Jetzt' : hourOf(c.ms) + ' Uhr'}</small>${icon(kindOf(c, isDay(c.ms)), 34)}<b>${de(c.t)}°</b><div class="p">${c.pop >= .15 ? de(c.pop * 100) + '%' : ''}</div></div>`).join('')}</div>
+  h += `<div class="card"><h3>Nächste 24 Stunden</h3><div class="strip">${next.map((c, i) => `<div class="h${i === 0 ? ' now' : ''}"><small>${i === 0 ? 'Jetzt' : hourOf(c.ms) + ' Uhr'}</small>${icon(kindOf(c, isDay(c.ms)), 34)}<b>${de(c.t)}°</b><div class="p">${c.pop >= .15 ? de(c.pop * 100) + '%' : ''}</div><div class="pq">${c.radar ? 'Radar' : c.pop >= .15 ? qn(c.rY, c.rN) : ''}</div></div>`).join('')}</div>
     <div class="src">Prozent = Regenwahrscheinlichkeit (Anteil der Modelle mit Regen, gewichtet) · nächste 2 Std. aus dem DWD-Radar</div></div>`;
   const n24 = next.slice(0, 24); if (n24.length) {
     const sp = Math.max(...n24.map(c => c.spread)), unsure = n24.filter(c => c.pop > .3 && c.pop < .7).length;
@@ -1289,7 +1295,7 @@ function renderNow() {
       <div class="src">Grundlage: ${Math.max(...n24.map(c => c.n))} Quellen (9 Modelle + DWD MOSMIX), nach Trefferquote der letzten 30 Tage gewichtet</div>${skillHtml(false)}</div>`;
   }
   const tm = S.days.find(d => d.dk === dayKey(Date.now() + 864e5));
-  if (tm) h += `<div class="card"><div class="dhead">${icon(tm.kind, 44)}<div><h3 style="margin:0">Morgen, ${dmS(tm.ms)}</h3><div class="mut" style="font-size:14px">${KTXT[tm.kind]} · Regen ${tm.pop != null ? de(tm.pop * 100) + ' %' : '–'} · Böen bis ${de(tm.gust)} km/h</div></div><div class="t">${de(tm.tmax)}°<br><small class="mut">${de(tm.tmin)}°</small></div></div></div>`;
+  if (tm) h += `<div class="card"><div class="dhead">${icon(tm.kind, 44)}<div><h3 style="margin:0">Morgen, ${dmS(tm.ms)}</h3><div class="mut" style="font-size:14px">${KTXT[tm.kind]} · Regen ${tm.pop != null ? de(tm.pop * 100) + ' %' + (tm.popN ? ` (${qn(tm.popY, tm.popN, true)})` : '') : '–'} · Böen bis ${de(tm.gust)} km/h</div></div><div class="t">${de(tm.tmax)}°<br><small class="mut">${de(tm.tmin)}°</small></div></div></div>`;
   h += `<div class="src" style="text-align:center;margin:22px 0 4px">Sucrow Wetter · privates Projekt · ohne Gewähr<br>Daten: Deutscher Wetterdienst, Open-Meteo (CC BY 4.0), NOAA · Karte © OpenStreetMap</div>`;
   el.innerHTML = h;
 }
@@ -1303,10 +1309,10 @@ function render3() {
   for (const d of ds) {
     const used = new Set(d.hrs.flatMap(c => c.ids));
     h += `<div class="dcard"><div class="dhead">${icon(d.kind, 46)}<div><h3 style="margin:0">${relDay(d.ms)}, ${dmS(d.ms)}</h3><div class="mut" style="font-size:14px">${KTXT[d.kind]}</div></div><div class="t">${de(d.tmax)}° <small class="mut">/ ${de(d.tmin)}°</small></div></div>
-      <div class="dsum"><span>Regen <b>${d.pop != null ? de(d.pop * 100) + ' %' : '–'}</b></span><span>Menge <b>${de(d.prSum, 1)} mm</b></span><span>Böen bis <b>${de(d.gust)} km/h</b></span>${confB(d.conf)}</div>
+      <div class="dsum"><span>Regen <b>${d.pop != null ? de(d.pop * 100) + ' %' : '–'}</b>${d.popN ? ` <small>(${qn(d.popY, d.popN, true)})</small>` : ''}</span><span>Menge <b>${de(d.prSum, 1)} mm</b></span><span>Böen bis <b>${de(d.gust)} km/h</b></span>${confB(d.conf)}</div>
       ${segHtml(segsDet(d.dk), d.dk)}
       ${dayChart(d, lo, hi)}
-      <div class="g3">${[0, 3, 6, 9, 12, 15, 18, 21].map(hh => { const c = d.all.find(x => hourOf(x.ms) === hh) ; return c ? `<div style="${c.h < Math.floor(Date.now() / HOUR) ? 'opacity:.4' : ''}"><small>${hh}h</small>${icon(kindOf(c, isDay(c.ms)), 26)}<b>${de(c.t)}°</b><div class="p">${c.pop >= .15 ? de(c.pop * 100) + '%' : '&nbsp;'}</div><small>${de(c.g80 ?? c.gust)}</small></div>` : '<div></div>'; }).join('')}</div>
+      <div class="g3">${[0, 3, 6, 9, 12, 15, 18, 21].map(hh => { const c = d.all.find(x => hourOf(x.ms) === hh) ; return c ? `<div style="${c.h < Math.floor(Date.now() / HOUR) ? 'opacity:.4' : ''}"><small>${hh}h</small>${icon(kindOf(c, isDay(c.ms)), 26)}<b>${de(c.t)}°</b><div class="p">${c.pop >= .15 ? de(c.pop * 100) + '%' : '&nbsp;'}</div><div class="pq">${c.radar ? 'Radar' : c.pop >= .15 ? qn(c.rY, c.rN) : '&nbsp;'}</div><small>${de(c.g80 ?? c.gust)}</small></div>` : '<div></div>'; }).join('')}</div>
       <div class="src">Unterste Zahl: Böen in km/h · ${used.size} Quellen an diesem Tag</div></div>`;
   }
   if (S.showModels) h += `<div class="legend">${[...MODELS, MOS].map(m => `<span><i style="background:${m.col}"></i>${esc(m.name)}</span>`).join('')}</div>`;
@@ -1337,7 +1343,7 @@ function render14() {
   const el = $('#v-14tage');
   const det = S.days.slice(0, 3).filter(d => !d.partial || d === S.days[0]);
   const rows = []; const seen = new Set();
-  for (const d of det) { rows.push({dk: d.dk, ms: d.ms, kind: d.kind, pop: d.pop, tmin: [null, d.tmin, null], tmax: [null, d.tmax, null], conf: d.conf, src: 'det', n: d.n, pr: d.prSum, sd: segsDet(d.dk)}); seen.add(d.dk); }
+  for (const d of det) { rows.push({dk: d.dk, ms: d.ms, kind: d.kind, pop: d.pop, popY: d.popY, popN: d.popN, tmin: [null, d.tmin, null], tmax: [null, d.tmax, null], conf: d.conf, src: 'det', n: d.n, pr: d.prSum, sd: segsDet(d.dk)}); seen.add(d.dk); }
   const ensRows = S.ens || [];
   for (const e of ensRows) {
     if (rows.length >= 14) break;
@@ -1345,10 +1351,10 @@ function render14() {
     if (seen.has(e.dk)) { const r = rows.find(x => x.dk === e.dk); r.tmin[0] = e.tmin[0]; r.tmin[2] = e.tmin[2]; r.tmax[0] = e.tmax[0]; r.tmax[2] = e.tmax[2]; r.ens = e; continue; }
     const cc = dd ? (dd.hrs.map(c => c.cc).filter(nn)) : [];
     const kind = dayKind({pop: e.pop, prSum: e.p50}, cc.length ? cc.reduce((a, b) => a + b, 0) / cc.length : 60, null);
-    rows.push({dk: e.dk, ms: e.ms, kind, pop: e.pop, tmin: e.tmin, tmax: e.tmax, conf: e.conf, src: 'ens', n: e.n, ens: e, pr: e.p50, sd: e.segs ? {segs: e.segs, sunH: e.sunH, unit: 'Läufen'} : segsDet(e.dk)});
+    rows.push({dk: e.dk, ms: e.ms, kind, pop: e.pop, popY: e.popY, popN: e.popN, tmin: e.tmin, tmax: e.tmax, conf: e.conf, src: 'ens', n: e.n, ens: e, pr: e.p50, sd: e.segs ? {segs: e.segs, sunH: e.sunH, unit: 'Läufen'} : segsDet(e.dk)});
     seen.add(e.dk);
   }
-  if (!S.ens) for (const d of S.days.slice(3)) { if (rows.length >= 14) break; if (seen.has(d.dk)) continue; rows.push({dk: d.dk, ms: d.ms, kind: d.kind, pop: d.pop, tmin: [null, d.tmin, null], tmax: [null, d.tmax, null], conf: d.conf, src: 'det', n: d.n, pr: d.prSum, sd: segsDet(d.dk)}); }
+  if (!S.ens) for (const d of S.days.slice(3)) { if (rows.length >= 14) break; if (seen.has(d.dk)) continue; rows.push({dk: d.dk, ms: d.ms, kind: d.kind, pop: d.pop, popY: d.popY, popN: d.popN, tmin: [null, d.tmin, null], tmax: [null, d.tmax, null], conf: d.conf, src: 'det', n: d.n, pr: d.prSum, sd: segsDet(d.dk)}); }
   if (!rows.length) { el.innerHTML = errBox() + '<div class="skel"></div>'; return; }
   const vals = rows.flatMap(r => [...r.tmin, ...r.tmax]).filter(nn); const lo = Math.floor(Math.min(...vals)), hi = Math.ceil(Math.max(...vals));
   const P = v => ((v - lo) / Math.max(1, hi - lo) * 100).toFixed(1);
@@ -1359,10 +1365,10 @@ function render14() {
     const ps = photoScore(r.dk, i);
     const u = nn(r.tmin[0]) && nn(r.tmax[2]) ? `<i class="u" style="left:${P(r.tmin[0])}%;width:${(P(r.tmax[2]) - P(r.tmin[0])).toFixed(1)}%"></i>` : '';
     const col = r.conf == null ? 'var(--cloud2)' : ['var(--bad)', 'var(--warn)', 'var(--ok)'][r.conf];
-    h += `<details class="r14" data-dk="${r.dk}"><summary><div class="d">${i === 0 && dayKey(Date.now()) === r.dk ? 'Heute' : wdS(r.ms)}<small>${dmS(r.ms)}</small></div>${icon(r.kind, 32)}<div class="pp">${r.pop != null && r.pop >= .1 ? de(r.pop * 100) + '%' : ''}<span class="sh">${ps ? '☀ ' + de(ps.sunH, 1) + ' h' : ''}</span></div>
+    h += `<details class="r14" data-dk="${r.dk}"><summary><div class="d">${i === 0 && dayKey(Date.now()) === r.dk ? 'Heute' : wdS(r.ms)}<small>${dmS(r.ms)}</small></div>${icon(r.kind, 32)}<div class="pp">${r.pop != null && r.pop >= .1 ? de(r.pop * 100) + '%' + (r.popN ? `<span class="pq">${qn(r.popY, r.popN)}</span>` : '') : ''}<span class="sh">${ps ? '☀ ' + de(ps.sunH, 1) + ' h' : ''}</span></div>
       <div class="rng"><span class="lo">${de(r.tmin[1])}°</span><div class="bar">${u}<i class="c" style="left:${P(r.tmin[1])}%;width:${Math.max(2, P(r.tmax[1]) - P(r.tmin[1])).toFixed(1)}%"></i></div><span class="hi2">${de(r.tmax[1])}°</span></div>
       <span class="cdot" style="background:${col}" title="Sicherheit"></span>${segHtml(r.sd, r.dk)}</summary>
-      <div class="more">${dayDetail(r.dk, r.sd, i >= 7, r.src)}${KTXT[r.kind]} · Regenwahrscheinlichkeit (≥ 0,5 mm) ${r.pop != null ? de(r.pop * 100) + ' %' : '–'} · Menge ${r.ens ? `wahrscheinlich ${de(r.ens.p50, 1)} mm, im ungünstigen Fall ${de(r.ens.p90, 1)} mm` : de(r.pr, 1) + ' mm'}<br>
+      <div class="more">${dayDetail(r.dk, r.sd, i >= 7, r.src)}${KTXT[r.kind]} · Regenwahrscheinlichkeit (≥ 0,5 mm) ${r.pop != null ? de(r.pop * 100) + ' %' + (r.popN ? ` (${qn(r.popY, r.popN, true)})` : '') : '–'} · Menge ${r.ens ? `wahrscheinlich ${de(r.ens.p50, 1)} mm, im ungünstigen Fall ${de(r.ens.p90, 1)} mm` : de(r.pr, 1) + ' mm'}<br>
       ${r.ens ? `Höchstwert ${de(r.tmax[0])}° bis ${de(r.tmax[2])}°, Tiefstwert ${de(r.tmin[0])}° bis ${de(r.tmin[2])}° (80 % der Läufe) · ${r.ens.n} Läufe aus ${r.ens.models.map(m => ENS[m].name).join(', ')}` : `Konsens aus ${r.n} Quellen`} · Sicherheit ${r.conf != null ? CONF[r.conf][0] : '–'}</div></details>`;
   });
   h += `<div class="src" style="margin-top:12px"><b style="color:var(--rain)">%</b> = Regenwahrscheinlichkeit · <b style="color:#c98f00">☀ h</b> = voraussichtliche Sonnenstunden (nach gemessener Sonne korrigiert, heute: restlicher Tag).<br>Tag antippen = 3-Stunden-Ansicht mit Sonnenminuten, Regen und Wind.<br>Tageszeiten: <b style="color:#c98f00">gelb</b> = Chance auf Sonne (Anteil der Stunden mit mind. 20 Min. Sonne, über alle Modelle bzw. Läufe) · <b style="color:var(--rain)">blau</b> = Chance auf Regen (mind. 0,2 mm im Abschnitt) · ★ = beste Tageszeit · Uhrzeit bei Tageslicht ab Sonnenaufgang bzw. bis Sonnenuntergang<br>Balken: wahrscheinlichster Bereich Tief → Hoch · helle Fläche: Spanne, in der 80 % der Ensemble-Läufe liegen · Punkt: Sicherheit (grün hoch, orange mittel, rot gering)</div>`;
@@ -1503,7 +1509,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-21-23';
+const APP_V = '2026-12-21-24';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
