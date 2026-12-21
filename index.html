@@ -406,7 +406,7 @@ async function loadAll() {
     S.kp = Array.isArray(kp) ? kp.map(k => ({ms: Date.parse(k.time_tag + 'Z'), kp: k.kp, obs: k.observed})) : null;
     S.ver = verify(prev, S.bs); S.W = makeWeights(S.ver);
     S.nc = nc ? nowcast(nc) : null;
-    S.cons = consensus(); S.days = buildDays();
+    S.cons = consensus(); radarBlend(); S.days = buildDays();
     S.loadedAt = Date.now();
   } catch (e) { console.error(e); S.fatal = String(e); }
   S.loading = false; setBusy(false); renderAll();
@@ -530,6 +530,17 @@ function consHour(h, ahead) {
   };
   if (nn(c.vis) && c.vis < 1000) c.fog = Math.max(c.fog, .5);
   return c;
+}
+function radarBlend() {
+  // Nächste 2 Std.: gemessenes/vorhergesagtes DWD-Radar am Standort ersetzt den Modell-Niederschlag
+  if (!S.nc) return; const fr = S.nc.pts;
+  for (const c of S.cons) {
+    const end = c.ms, start = end - HOUR; if (end < Date.now() - HOUR || start > Date.now() + 2 * HOUR) continue;
+    const inH = fr.filter(p => p.ms > start && p.ms <= end); if (inH.length < 9) continue;
+    const sum = inH.reduce((a, p) => a + p.mmh / 12, 0) * 12 / inH.length;
+    c.prModel = c.pr; c.popModel = c.pop; c.radar = true; c.pr = sum;
+    c.pop = sum >= .1 ? Math.max(c.pop, .85) : Math.min(c.pop, .15);
+  }
 }
 function buildDays() {
   const by = new Map(), nowH = Math.floor(Date.now() / HOUR);
@@ -803,7 +814,7 @@ function renderNow() {
   } else h += `<div class="card"><h3>Radar-Kurzvorhersage nicht verfügbar</h3><div class="src">${esc(S.src.nc?.err || 'außerhalb des deutschen Radarverbunds?')}</div></div>`;
   const next = S.cons.filter(c => c.h >= nowH).slice(0, 25);
   h += `<div class="card"><h3>Nächste 24 Stunden</h3><div class="strip">${next.map((c, i) => `<div class="h${i === 0 ? ' now' : ''}"><small>${i === 0 ? 'Jetzt' : hourOf(c.ms) + ' Uhr'}</small>${icon(kindOf(c, isDay(c.ms)), 34)}<b>${de(c.t)}°</b><div class="p">${c.pop >= .15 ? de(c.pop * 100) + '%' : ''}</div></div>`).join('')}</div>
-    <div class="src">Prozent = Regenwahrscheinlichkeit (Anteil der Modelle mit Regen, gewichtet)</div></div>`;
+    <div class="src">Prozent = Regenwahrscheinlichkeit (Anteil der Modelle mit Regen, gewichtet) · nächste 2 Std. aus dem DWD-Radar</div></div>`;
   const n24 = next.slice(0, 24); if (n24.length) {
     const sp = Math.max(...n24.map(c => c.spread)), unsure = n24.filter(c => c.pop > .3 && c.pop < .7).length;
     const lvl = sp < 1.2 && unsure < 4 ? 2 : sp < 2.5 && unsure < 10 ? 1 : 0;
