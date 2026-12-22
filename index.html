@@ -462,7 +462,7 @@ async function loadAll() {
     S.cur = cur && cur.weather ? {...cur.weather, station: (cur.sources || []).find(s => s.id === cur.weather.source_id), sunStation: (cur.sources || []).find(s => s.id === (cur.weather.fallback_source_ids?.sunshine_60 ?? cur.weather.source_id))} : null;
     if (S.cur && S.cur.sunStation?.observation_type === 'forecast') { S.cur.sunshine_60 = null; S.cur.sunshine_30 = null; }
     // letzte volle Stunde aus der 10-Minuten-Messung ergänzen, solange die Stundenmeldung noch fehlt
-    if (S.bs && S.cur && nn(S.cur.sunshine_60)) { const hc = Math.round(Date.parse(S.cur.timestamp) / HOUR), o = S.bs.obs.get(hc) || {}; if (!nn(o.sun)) S.bs.obs.set(hc, {...o, sun: S.cur.sunshine_60, t: o.t ?? S.cur.temperature, cc: o.cc ?? S.cur.cloud_cover}); }
+    if (S.bs && S.cur && nn(S.cur.sunshine_60) && Date.parse(S.cur.timestamp) % HOUR === 0) { const hc = Date.parse(S.cur.timestamp) / HOUR, o = S.bs.obs.get(hc) || {}; if (!nn(o.sun)) S.bs.obs.set(hc, {...o, sun: S.cur.sunshine_60, t: o.t ?? S.cur.temperature, cc: o.cc ?? S.cur.cloud_cover}); }
     S.alerts = al ? (al.alerts || []) : null; S.alertLoc = al?.location;
     S.kp = Array.isArray(kp) ? kp.map(k => ({ms: Date.parse(k.time_tag + 'Z'), kp: k.kp, obs: k.observed})) : null;
     S.ver = verify(prev, S.bs); S.W = makeWeights(S.ver); try { S.skill = skillCheck(prev, S.bs); } catch (e) { console.error(e); S.skill = null; }
@@ -1556,7 +1556,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-22-5';
+const APP_V = '2026-12-22-6';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
