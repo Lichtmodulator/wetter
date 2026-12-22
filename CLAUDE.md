@@ -11,3 +11,4 @@
 9. Nur Dienste ohne API-Schlüssel und Kosten (Open-Meteo nicht-kommerziell, Bright Sky/DWD, DWD-Kartendienst maps.dwd.de, NOAA SWPC, OpenStreetMap). Beim DWD-Kartendienst immer den neuesten Modelllauf (REFERENCE_TIME) mitgeben, sonst kommt ein älterer Lauf. Neue Dienste nur nach Rücksprache. Schriften und Bibliotheken möglichst lokal ausliefern (keine Google Fonts).
 10. Ehrlich bleiben: Ab Tag 7 heißt es „Tendenz“; Unsicherheit wird gezeigt, nicht versteckt.
 11. **Raster-Regel (aus Fehler gelernt, 21.12.2026):** Rasterdaten (Radar, Karten) erst freigeben, wenn ein Live-Vergleich mit einer unabhängigen amtlichen Karte (z. B. DWD-Kartendienst) passt. Rastergröße immer gegen die Datenlänge prüfen; Testdaten müssen das echte Format nachbilden.
+12. Shooting-Alert und Fotozeiten nur im Fotolicht: Sonne mind. 6° über dem Horizont (`FOTO_EL`; Wunsch Alexander 22.12.2026 – im Winter ab ca. 15:30 Uhr zu dunkel).

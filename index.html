@@ -754,12 +754,14 @@ function segAgg(members, slots) {
   }
   return {light: lightSlots.length > 0, sun: sw ? ss / sw : null, rain: rw ? rr / rw : null, n: Math.max(sw ? 1 : 0, 0), sY, sN, rY, rN};
 }
-function slotMeta(h) { let m = KC.get(h); if (!m) { const st = h * HOUR - HOUR; m = {dk: dayKey(st), sh: hourOf(st), light: sunPos(h * HOUR - HOUR / 2).el > 1}; KC.set(h, m); } return m; }
+// FOTO_EL: ab dieser Sonnenhöhe gilt Licht als fototauglich (Vorschlag Alexander 22.12.2026: im Winter ist es ab ca. 15:30 Uhr zu dunkel; 15:30 Uhr = 5,7°)
+const FOTO_EL = 6;
+function slotMeta(h) { let m = KC.get(h); if (!m) { const st = h * HOUR - HOUR, el = sunPos(h * HOUR - HOUR / 2).el; m = {dk: dayKey(st), sh: hourOf(st), light: el > 1, foto: el >= FOTO_EL}; KC.set(h, m); } return m; }
 function slotsFor(dk, sg, list) {
   // list: [{h, ...}] Stundenschlüssel; Slot = Stunde davor
   const now = Date.now();
   return list.filter(x => { const m = slotMeta(x.h); return m.dk === dk && m.sh >= sg.a && m.sh < sg.b; })
-    .map(x => ({...x, light: slotMeta(x.h).light, past: x.h * HOUR <= now}));
+    .map(x => ({...x, light: slotMeta(x.h).light, foto: slotMeta(x.h).foto, past: x.h * HOUR <= now}));
 }
 function segsDet(dk) {
   if (!S.om) return null; const nowH = Math.floor(Date.now() / HOUR);
@@ -795,15 +797,17 @@ function segKind(s) {
   return su >= .55 ? 'clear' : su >= .2 ? 'partly' : 'cloudy';
 }
 const BSC = new Map();
-function blockStats(dk, a, b, src) {
-  const ck = dk + '|' + a + '|' + b + '|' + src; if (BSC.has(ck)) return BSC.get(ck);
-  const r = blockStats_(dk, a, b, src); BSC.set(ck, r); return r;
+function blockStats(dk, a, b, src, foto) {
+  const ck = dk + '|' + a + '|' + b + '|' + src + (foto ? '|f' : ''); if (BSC.has(ck)) return BSC.get(ck);
+  const r = blockStats_(dk, a, b, src, foto); BSC.set(ck, r); return r;
 }
-function blockStats_(dk, a, b, src) {
+function blockStats_(dk, a, b, src, foto) {
   if (!S.om && !S.bs && !S.ens?.raw) return null;
   const nowH = Math.floor(Date.now() / HOUR), E = src === 'ens' && S.ens?.raw ? S.ens.raw : null;
   const list = E ? E.list : S.om ? [...S.om.idx].map(([h, i]) => ({h, i})) : [...S.bs.mos.keys()].map(h => ({h}));
-  const slots = slotsFor(dk, {a, b}, list); if (!slots.length) return null;
+  let slots = slotsFor(dk, {a, b}, list);
+  if (foto) slots = slots.filter(x => x.foto).map(x => ({...x, light: true}));
+  if (!slots.length) return null;
   const ahead = Math.max(0, slots[0].h - nowH);
   let mem;
   if (E) mem = E.members.map(m => { const f = sunF(ENS_BASE[m.model]); return {w: ENS[m.model].w / E.cnt[m.model], sd: x => { const v = E.H[m.sk]?.[x.i]; return nn(v) ? v * f : null; }, pr: x => E.H[m.pk]?.[x.i], t: x => E.H[m.tk]?.[x.i]}; });
@@ -860,7 +864,7 @@ function dayList14() {
 }
 function photoScore(dk, i) {
   const src = i >= 3 && S.ens?.raw ? 'ens' : 'det', now = Date.now();
-  const bl = []; for (let a = 0; a < 24; a += 3) { const b = blockStats(dk, a, a + 3, src); if (b && b.lightN > 0 && b.endMs > now) bl.push({a, ...b}); }
+  const bl = []; for (let a = 0; a < 24; a += 3) { const b = blockStats(dk, a, a + 3, src, true); if (b && b.lightN > 0 && b.endMs > now) bl.push({a, ...b}); }
   if (!bl.length) return null;
   const lightH = bl.reduce((p, b) => p + b.lightN, 0), sunH = bl.reduce((p, b) => p + (nn(b.sunMin) ? b.sunMin : 0), 0) / 60;
   const rain = bl.reduce((p, b) => p + (b.rain || 0) * b.lightN, 0) / lightH;
@@ -885,19 +889,26 @@ function alertHtml(compact) {
   const A = shootAlert(); if (!A) return '';
   const item = x => {
     const ms = Date.UTC(...x.dk.split('-').map((v, k) => k === 1 ? v - 1 : +v)) + 12 * HOUR;
-    const rng = x.best ? segRange({a: x.best.a, b: x.best.a + 3}, x.dk) : '';
+    const rng = x.best ? fotoRange(x.best.a, x.best.a + 3, x.dk) : '';
     return `<button class="ai" data-day="${x.dk}"><span class="ad"><b>${relDayS(x.dk)}</b><small>${dmS(ms)}</small></span>${icon(x.kind || 'cloudy', 34)}
       <span class="am"><span class="badge ${RATE[x.rating][1]}">${RATE[x.rating][0]}</span>${x.rating >= 1 && rng ? ` <b>${rng}</b>` : ''}<br>
-      <small>☀ ca. ${de(x.sunH, 1)} Std. von ${de(x.lightH)} · Regen ${de(x.rain * 100)} %${x.i >= 7 ? ' · Tendenz' : x.conf != null ? ' · Sicherheit ' + CONF[x.conf][0] : ''}${x.best && x.best.sN && rng ? `<br>${x.best.sN > 12 ? 'Läufe' : 'Quellen'}: ${ICS} ${qn(x.best.sY, x.best.sN)} · ${ICR} ${qn(x.best.rY, x.best.rN)}` : ''}</small></span></button>`;
+      <small>☀ ca. ${de(x.sunH, 1)} Std. von ${de(x.lightH)} Std. Fotolicht · Regen ${de(x.rain * 100)} %${x.i >= 7 ? ' · Tendenz' : x.conf != null ? ' · Sicherheit ' + CONF[x.conf][0] : ''}${x.best && x.best.sN && rng ? `<br>${x.best.sN > 12 ? 'Läufe' : 'Quellen'}: ${ICS} ${qn(x.best.sY, x.best.sN)} · ${ICR} ${qn(x.best.rY, x.best.rN)}` : ''}</small></span></button>`;
   };
   const sec = (t, arr) => `<div class="aw"><div class="at">${t}</div>${arr.length ? (arr[0].rating === 0 ? `<div class="mut" style="font-size:13px;margin:2px 0 4px">Kein guter Sonnentag in Sicht – am ehesten:</div>` : '') + arr.map(item).join('') : '<div class="mut" style="font-size:13px">Keine Daten</div>'}</div>`;
   const top = A.all.filter(x => x.i < 7).sort((a, b) => b.score - a.score)[0];
-  const head = top && top.rating >= 2 ? `Top-Tag: ${relDayS(top.dk)}${top.best ? ', ' + segRange({a: top.best.a, b: top.best.a + 3}, top.dk) : ''}` : 'Beste Sonnentage';
+  const head = top && top.rating >= 2 ? `Top-Tag: ${relDayS(top.dk)}${top.best ? ', ' + fotoRange(top.best.a, top.best.a + 3, top.dk) : ''}` : 'Beste Sonnentage';
   return `<div class="alertc"><div class="row" style="justify-content:space-between;align-items:flex-start"><h3 style="margin:0">📸 Shooting-Alert</h3><span class="mut" style="font-size:12px">${esc(head)}</span></div>
     ${sec('Diese Woche', A.thisW)}${sec('Nächste Woche', A.nextW)}
-    ${compact ? '' : '<div class="src">Bewertung: Anteil der Tageslichtstunden mit Sonne, abgezogen das Regenrisiko. Zeit = sonnigster 3-Stunden-Block. Tag antippen für Details.</div>'}</div>`;
+    ${compact ? `<div class="src">Nur Stunden mit Fotolicht: Sonne mind. ${FOTO_EL}° hoch${fotoToday()}.</div>` : `<div class="src">Bewertung: Anteil der Fotolicht-Stunden mit Sonne, abgezogen das Regenrisiko. Fotolicht = Sonne mind. ${FOTO_EL}° über dem Horizont${fotoToday()}; davor und danach ist es für Außenaufnahmen meist zu dunkel. Zeit = sonnigster 3-Stunden-Block. Tag antippen für Details.</div>`}</div>`;
 }
 function relDayS(dk) { const t = dayKey(Date.now()); if (dk === t) return 'Heute'; if (dk === dayKey(Date.now() + 864e5)) return 'Morgen'; const [y, m, d] = dk.split('-').map(Number); return ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]; }
+function fotoToday() { const ev = sunDay(dayKey(Date.now())); return ev.gUp && ev.gDown ? ` (heute ${hm(ev.gUp)}–${hm(ev.gDown)} Uhr)` : ''; }
+function fotoRange(a, b, dk) {
+  // Uhrzeit des Alert-Fensters, begrenzt auf Fotolicht (Sonne mind. FOTO_EL° hoch)
+  const ev = sunDay(dk), up = ev.gUp ? hF(ev.gUp) : null, dn = ev.gDown ? hF(ev.gDown) : null;
+  if (up != null && dn != null && up < b && dn > a) { a = Math.max(a, up); b = Math.min(b, dn); }
+  return `${hTxt(a)}–${hTxt(b)} Uhr`;
+}
 function segRange(sg, dk) {
   // Uhrzeit des Abschnitts; bei Tageslicht begrenzt auf Sonnenauf- und -untergang
   const ev = sunDay(dk); let a = sg.a, b = sg.b;
@@ -1513,7 +1524,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-21-28';
+const APP_V = '2026-12-22-1';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
