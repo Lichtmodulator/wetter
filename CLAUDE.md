@@ -12,3 +12,4 @@
 10. Ehrlich bleiben: Ab Tag 7 heißt es „Tendenz“; Unsicherheit wird gezeigt, nicht versteckt.
 11. **Raster-Regel (aus Fehler gelernt, 21.12.2026):** Rasterdaten (Radar, Karten) erst freigeben, wenn ein Live-Vergleich mit einer unabhängigen amtlichen Karte (z. B. DWD-Kartendienst) passt. Rastergröße immer gegen die Datenlänge prüfen; Testdaten müssen das echte Format nachbilden.
 12. Shooting-Alert und Fotozeiten nur im Fotolicht: Sonne mind. 6° über dem Horizont (`FOTO_EL`; Wunsch Alexander 22.12.2026 – im Winter ab ca. 15:30 Uhr zu dunkel).
+13. **Mess-Regel (aus Fehler gelernt, 22.12.2026):** Als „gemessen“ gilt nur ein echter Stationswert. Bright-Sky-Lückenfüller aus MOSMIX (`fallback_source` vom Typ forecast) werden verworfen; vergangene Stunden zeigen die Messung, nicht die alte Vorhersage – mit Stationsname und Entfernung.
