@@ -756,7 +756,8 @@ function segAgg(members, slots) {
 }
 // FOTO_EL: ab dieser Sonnenhöhe gilt Licht als fototauglich (Vorschlag Alexander 22.12.2026: im Winter ist es ab ca. 15:30 Uhr zu dunkel; 15:30 Uhr = 5,7°)
 const FOTO_EL = 6;
-function slotMeta(h) { let m = KC.get(h); if (!m) { const st = h * HOUR - HOUR, el = sunPos(h * HOUR - HOUR / 2).el; m = {dk: dayKey(st), sh: hourOf(st), light: el > 1, foto: el >= FOTO_EL}; KC.set(h, m); } return m; }
+// Fotolicht-Stunde: mind. ca. 45 Minuten der Stunde mit Sonne über FOTO_EL (geprüft bei :15 und :45), sonst entstehen Mini-Fenster wie „15–15:32 Uhr“
+function slotMeta(h) { let m = KC.get(h); if (!m) { const st = h * HOUR - HOUR, el = sunPos(h * HOUR - HOUR / 2).el; m = {dk: dayKey(st), sh: hourOf(st), light: el > 1, foto: sunPos(st + 900e3).el >= FOTO_EL && sunPos(st + 2700e3).el >= FOTO_EL}; KC.set(h, m); } return m; }
 function slotsFor(dk, sg, list) {
   // list: [{h, ...}] Stundenschlüssel; Slot = Stunde davor
   const now = Date.now();
@@ -1524,7 +1525,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-22-1';
+const APP_V = '2026-12-22-2';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
