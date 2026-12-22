@@ -471,6 +471,7 @@ async function loadAll() {
     S.loadedAt = Date.now();
   } catch (e) { console.error(e); S.fatal = String(e); }
   S.loading = false; setBusy(false); renderAll();
+  setTimeout(() => { if (!document.hidden && tok === S.loc.lat + ',' + S.loc.lon) loadFc(false, true).catch(e => console.error(e)); }, 2500);
   S.ens = null; renderInfo();
   const ens = await getJSON(u.ens, 'ens', 30000);
   if (tok !== S.loc.lat + ',' + S.loc.lon) return;
@@ -1136,14 +1137,22 @@ function parseWcs(t) {
   lines.forEach((l, y) => { const a = l.trim().split(/\s+/); if (a.length !== W) throw new Error('Rasterzeile unvollständig'); for (let x = 0; x < W; x++) v[y * W + x] = +a[x]; });
   return {W, H, v, lon0: +b[1], lat0: +b[2], lon1: +b[3], lat1: +b[4]};
 }
-async function loadFc(force) {
-  initMap(); if (!map) return;
+// bg = Vorladen im Hintergrund beim App-Start (der DWD-Server braucht je Karte 2–8 s; so ist die Vorhersage fertig, bevor man sie öffnet)
+let fcInflight = null;
+async function loadFc(force, bg) {
+  if (!bg) { initMap(); if (!map) return; }
+  const ui = () => !bg || (rMode === 'fc' && rLayer);
   const key = S.loc.lat.toFixed(3) + ',' + S.loc.lon.toFixed(3);
-  if (!force && S.fc && S.fc.key === key && Date.now() - S.fc.at < 30 * 60e3) { showFc(S.fc.idx ?? 0); fcBars(); fcProg(); return; }
+  if (!force && S.fc && S.fc.key === key && Date.now() - S.fc.at < 30 * 60e3) { if (ui()) { $('#rSlider').max = Math.max(0, S.fc.frames.length - 1); showFc(S.fc.idx ?? 0); fcBars(); fcProg(); } return; }
+  if (fcInflight === key) { if (ui() && !S.fc) $('#rTime').textContent = 'Vorhersage lädt …'; return; }
+  fcInflight = key;
+  try { await loadFc_(key, ui); } finally { if (fcInflight === key) fcInflight = null; }
+}
+async function loadFc_(key, ui) {
   // Gespeicherten Lauf sofort zeigen, dann prüfen, ob der DWD einen neueren hat
   let cRef = null; try { const k = Object.keys(localStorage).find(k => k.startsWith('wx-fc:') && k.endsWith(':' + key)); if (k) cRef = k.slice(6, k.length - key.length - 1); } catch (e) {}
   if (cRef && !(S.fc && S.fc.key === key && S.fc.ref === cRef)) runFc(cRef, Date.parse(cRef) + 120 * HOUR, key, true);
-  else if (!S.fc || S.fc.key !== key) { $('#rTime').textContent = 'Vorhersage lädt …'; $('#rKind').textContent = '–'; $('#rKind').className = 'badge b-mut'; rLayer.setImg(null, null); }
+  else if ((!S.fc || S.fc.key !== key) && ui() && rLayer) { $('#rTime').textContent = 'Vorhersage lädt …'; $('#rKind').textContent = '–'; $('#rKind').className = 'badge b-mut'; rLayer.setImg(null, null); }
   let range = null, ref = null;
   try {
     const r = await fetch(FC_CAP); if (!r.ok) throw new Error('HTTP ' + r.status); const t = await r.text();
@@ -1152,7 +1161,7 @@ async function loadFc(force) {
   } catch (e) {
     S.src.fcmap = {ok: false, at: Date.now(), err: 'DWD-Kartendienst nicht erreichbar (' + e.message + ')'};
     if (S.fc && S.fc.key === key) { S.fc.offline = true; fcProg(); renderInfo(); return; }
-    S.fc = null; $('#rTime').textContent = 'Vorhersage nicht erreichbar'; $('#rSrc').textContent = 'DWD-Kartendienst (maps.dwd.de) gerade nicht erreichbar – bitte später erneut versuchen.'; renderInfo(); return;
+    S.fc = null; if (ui()) { $('#rTime').textContent = 'Vorhersage nicht erreichbar'; $('#rSrc').textContent = 'DWD-Kartendienst (maps.dwd.de) gerade nicht erreichbar – bitte später erneut versuchen.'; } renderInfo(); return;
   }
   if (S.fc && S.fc.key === key && S.fc.ref === ref) { S.fc.at = Date.now(); S.fc.offline = false; return; }
   await runFc(ref, Math.min(Date.parse(range.split('/')[1] || ref), Date.parse(ref) + 120 * HOUR), key, false);
@@ -1163,8 +1172,8 @@ async function runFc(ref, endMs, key, fromCache) {
   const la = S.loc.lat, lo = S.loc.lon, box = `&subset=Lat(${(la - 2).toFixed(2)},${(la + 2).toFixed(2)})&subset=Long(${(lo - 3.2).toFixed(2)},${(lo + 3.2).toFixed(2)})&subset=REFERENCE_TIME("${ref}")`;
   const frames = times.map(t => ({t, url: `${FC_WCS}${box}&subset=time("${new Date(t).toISOString()}")`, img: null, here: null, st: 0}));
   S.fc = {key, at: fromCache ? 0 : Date.now(), frames, ref, geo: null, idx: Math.max(0, frames.findIndex(f => f.t === keepT))};
-  $('#rSlider').max = Math.max(0, frames.length - 1); fcBars();
-  if (!frames.length) { $('#rTime').textContent = 'Keine Vorhersage verfügbar'; return; }
+  if (rMode === 'fc') $('#rSlider').max = Math.max(0, frames.length - 1); fcBars();
+  if (!frames.length) { if (rMode === 'fc') $('#rTime').textContent = 'Keine Vorhersage verfügbar'; return; }
   const useGrid = (f, g) => {
       f.g = g; const U = 4, CW = g.W * U, CH = g.H * U, cv = document.createElement('canvas'); cv.width = CW; cv.height = CH; const ctx = cv.getContext('2d'), im = ctx.createImageData(CW, CH), px = im.data;
       for (let Y = 0; Y < CH; Y++) { const fy = clamp((Y + .5) / U - .5, 0, g.H - 1), y0 = Math.floor(fy), y1 = Math.min(y0 + 1, g.H - 1), wy = fy - y0;
@@ -1187,10 +1196,12 @@ async function runFc(ref, endMs, key, fromCache) {
   if (cache?.d) frames.forEach(f => { const b = cache.d[f.t]; if (!b) return; try { const u8 = Uint8Array.from(atob(b), c => c.charCodeAt(0)), u16 = new Uint16Array(u8.buffer); useGrid(f, {...cache.g, v: Float32Array.from(u16, x => x / 100)}); } catch (e) {} });
   const pick = () => { let best = -1, bd = 1e9; frames.forEach((f, i) => { if (f.st || f.busy) return; const d = i >= S.fc.idx ? i - S.fc.idx : (S.fc.idx - i) * 3; if (d < bd) { bd = d; best = i; } }); return best; };
   const first = frames[S.fc.idx].st ? null : frames[S.fc.idx]; if (first) { first.busy = true; await loadOne(first); }
-  if (S.fc?.frames !== frames) return; showFc(S.fc.idx); fcProg(); fcBars();
+  if (S.fc?.frames !== frames) return; if (rMode === 'fc') showFc(S.fc.idx); fcProg(); fcBars();
   const worker = async () => { for (let i; (i = pick()) >= 0;) { const f = frames[i]; f.busy = true; await loadOne(f); if (S.fc?.frames !== frames) return; fcProg(); fcBars(); if (rMode === 'fc' && f === frames[S.fc.idx]) showFc(S.fc.idx); } };
   await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
   if (S.fc?.frames !== frames) return;
+  // fehlgeschlagene Karten einmal neu versuchen (der DWD-Server bricht unter Last gelegentlich ab)
+  if (frames.some(f => f.st === -1)) { frames.forEach(f => { if (f.st === -1) { f.st = 0; f.busy = false; } }); fcProg(); await Promise.all([worker(), worker(), worker()]); frames.forEach(f => { if (f.st === 0) f.st = -1; }); if (S.fc?.frames !== frames) return; fcBars(); }
   try {
     const ok = frames.filter(f => f.st === 1 && f.g); if (ok.length) {
       const g = ok[0].g, d = {}; ok.forEach(f => { const u16 = Uint16Array.from(f.g.v, x => Math.min(65535, Math.round(x * 100))), u8 = new Uint8Array(u16.buffer); let bin = ''; for (let i = 0; i < u8.length; i += 8192) bin += String.fromCharCode(...u8.subarray(i, i + 8192)); d[f.t] = btoa(bin); });
@@ -1556,7 +1567,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-22-6';
+const APP_V = '2026-12-22-7';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
