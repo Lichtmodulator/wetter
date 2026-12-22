@@ -311,7 +311,7 @@ const MODELS = [
 const MOS = {id: 'mosmix', name: 'DWD MOSMIX', org: 'Deutscher Wetterdienst (Stationsprognose)', col: '#2b8a3e'};
 const VARMAP = {t: 'temperature_2m', at: 'apparent_temperature', rh: 'relative_humidity_2m', pr: 'precipitation', sn: 'snowfall', wc: 'weather_code', cc: 'cloud_cover', cl: 'cloud_cover_low', cm: 'cloud_cover_mid', ch: 'cloud_cover_high', vis: 'visibility', ws: 'wind_speed_10m', wg: 'wind_gusts_10m', wd: 'wind_direction_10m', w120: 'wind_speed_120m', cape: 'cape', sd: 'sunshine_duration'};
 const ENS = {icon_seamless_eps: {name: 'DWD ICON-EPS', w: .2}, ecmwf_ifs025_ensemble: {name: 'ECMWF ENS', w: .35}, ecmwf_aifs025_ensemble: {name: 'ECMWF AIFS-ENS (KI)', w: .25}, ncep_gefs_seamless: {name: 'NOAA GEFS', w: .2}};
-const SRC_NAMES = {om: 'Open-Meteo: 9 Wettermodelle', prev: 'Open-Meteo: Modell-Rückblick 30 Tage', ens: 'Open-Meteo: Ensembles (173 Läufe)', bs: 'DWD über Bright Sky: Messwerte + MOSMIX', bscur: 'DWD über Bright Sky: aktuelle Messung', alerts: 'DWD-Unwetterwarnungen', nc: 'DWD-Radar am Standort (Nowcast)', radar: 'DWD-Radar Karte', fcmap: 'DWD-Kartendienst: ICON-EU Niederschlag 5 Tage', kp: 'NOAA: Kp-Index (Weltraumwetter)'};
+const SRC_NAMES = {om: 'Open-Meteo: 9 Wettermodelle', prev: 'Open-Meteo: Modell-Rückblick 30 Tage', ens: 'Open-Meteo: Ensembles (173 Läufe)', bs: 'DWD über Bright Sky: Messwerte + MOSMIX', bscur: 'DWD über Bright Sky: aktuelle Messung', bsrec: 'DWD über Bright Sky: Messungen letzte 36 Std.', alerts: 'DWD-Unwetterwarnungen', nc: 'DWD-Radar am Standort (Nowcast)', radar: 'DWD-Radar Karte', fcmap: 'DWD-Kartendienst: ICON-EU Niederschlag 5 Tage', kp: 'NOAA: Kp-Index (Weltraumwetter)'};
 
 const S = {
   loc: ls('wx.loc') || DEF_LOC, favs: ls('wx.favs') || [], drone: ls('wx.drone') || 'mavic4', showModels: false,
@@ -437,6 +437,8 @@ function urls() {
     ens: `https://ensemble-api.open-meteo.com/v1/ensemble?latitude=${la}&longitude=${lo}&hourly=temperature_2m,precipitation,sunshine_duration&models=icon_seamless,ecmwf_ifs025,gfs_seamless,ecmwf_aifs025&forecast_days=15&timezone=auto&timeformat=unixtime`,
     bs: `https://api.brightsky.dev/weather?lat=${la}&lon=${lo}&date=${encodeURIComponent(isoZ(now - 31 * 864e5))}&last_date=${encodeURIComponent(isoZ(now + 10.5 * 864e5))}`,
     bscur: `https://api.brightsky.dev/current_weather?lat=${la}&lon=${lo}`,
+    // kurze Abfrage nur für die letzten 36 Std.: liefert die Sonnenmessung der nächsten Station (lange Abfrage füllt sie teils mit MOSMIX)
+    bsrec: `https://api.brightsky.dev/weather?lat=${la}&lon=${lo}&date=${encodeURIComponent(isoZ(now - 36 * HOUR))}&last_date=${encodeURIComponent(isoZ(now))}`,
     alerts: `https://api.brightsky.dev/alerts?lat=${la}&lon=${lo}`,
     nc: `https://api.brightsky.dev/radar?lat=${la}&lon=${lo}&distance=6000&date=${encodeURIComponent(isoZ(now - 20 * 60e3))}&last_date=${encodeURIComponent(isoZ(now + 130 * 60e3))}`,
     radar: `https://api.brightsky.dev/radar?lat=${la}&lon=${lo}&distance=150000&date=${encodeURIComponent(isoZ(now - 60 * 60e3))}&last_date=${encodeURIComponent(isoZ(now + 125 * 60e3))}`,
@@ -447,16 +449,18 @@ function urls() {
 async function loadAll() {
   if (S.loading) return; S.loading = true; setBusy(true);
   const u = urls(); const tok = S.loc.lat + ',' + S.loc.lon; S.radar = null;
-  const [om, bs, cur, al, prev, nc, kp] = await Promise.all([
+  const [om, bs, cur, al, prev, nc, kp, bsrec] = await Promise.all([
     getJSON(u.om, 'om'), getJSON(u.bs, 'bs'), getJSON(u.bscur, 'bscur'), getJSON(u.alerts, 'alerts'),
-    getJSON(u.prev, 'prev'), getJSON(u.nc, 'nc', 15000).then(d => d && decodeRadar(d)).catch(() => null), getJSON(u.kp, 'kp', 10000)
+    getJSON(u.prev, 'prev'), getJSON(u.nc, 'nc', 15000).then(d => d && decodeRadar(d)).catch(() => null), getJSON(u.kp, 'kp', 10000), getJSON(u.bsrec, 'bsrec', 15000)
   ]);
   if (tok !== S.loc.lat + ',' + S.loc.lon) { S.loading = false; return; }
   try {
     S.om = om ? processOM(om) : null;
     if (om && om.timezone) setTZ(om.timezone);
     S.bs = bs ? processBS(bs) : null;
+    if (S.bs && bsrec) { const Rc = processBS(bsrec); for (const [h, r] of Rc.obs) { const o = S.bs.obs.get(h) || {}; S.bs.obs.set(h, {...o, ...Object.fromEntries(Object.entries(r).filter(([, v]) => v != null))}); } S.bs.sunStRec = Rc.sunSt; }
     S.cur = cur && cur.weather ? {...cur.weather, station: (cur.sources || []).find(s => s.id === cur.weather.source_id), sunStation: (cur.sources || []).find(s => s.id === (cur.weather.fallback_source_ids?.sunshine_60 ?? cur.weather.source_id))} : null;
+    if (S.cur && S.cur.sunStation?.observation_type === 'forecast') { S.cur.sunshine_60 = null; S.cur.sunshine_30 = null; }
     S.alerts = al ? (al.alerts || []) : null; S.alertLoc = al?.location;
     S.kp = Array.isArray(kp) ? kp.map(k => ({ms: Date.parse(k.time_tag + 'Z'), kp: k.kp, obs: k.observed})) : null;
     S.ver = verify(prev, S.bs); S.W = makeWeights(S.ver); try { S.skill = skillCheck(prev, S.bs); } catch (e) { console.error(e); S.skill = null; }
@@ -496,9 +500,11 @@ function processBS(d) {
   const obs = new Map(), mos = new Map(), sunSrcCnt = {};
   for (const w of d.weather || []) {
     const h = Math.round(Date.parse(w.timestamp) / HOUR);
-    const r = {t: w.temperature, pr: w.precipitation, wg: w.wind_gust_speed, ws: w.wind_speed, wd: w.wind_direction, cc: w.cloud_cover, vis: w.visibility, pop: w.precipitation_probability, cond: w.condition, sun: w.sunshine};
-    (type[w.source_id] === 'forecast' ? mos : obs).set(h, r);
-    if (type[w.source_id] !== 'forecast' && nn(w.sunshine)) { const sid = w.fallback_source_ids?.sunshine ?? w.source_id; sunSrcCnt[sid] = (sunSrcCnt[sid] || 0) + 1; }
+    // Lückenfüller aus der Vorhersage (fallback_source = MOSMIX) zählen nicht als Messung (Fehler bis 22.12.2026: Köln 13 Uhr 11 statt gemessen 60 min Sonne)
+    const isObs = type[w.source_id] !== 'forecast', fb = w.fallback_source_ids || {}, m = (k, v) => isObs && type[fb[k]] === 'forecast' ? null : v;
+    const r = {t: m('temperature', w.temperature), pr: m('precipitation', w.precipitation), wg: m('wind_gust_speed', w.wind_gust_speed), ws: m('wind_speed', w.wind_speed), wd: m('wind_direction', w.wind_direction), cc: m('cloud_cover', w.cloud_cover), vis: m('visibility', w.visibility), pop: w.precipitation_probability, cond: w.condition, sun: m('sunshine', w.sunshine)};
+    (isObs ? obs : mos).set(h, r);
+    if (isObs && nn(r.sun)) { const sid = fb.sunshine ?? w.source_id; sunSrcCnt[sid] = (sunSrcCnt[sid] || 0) + 1; }
   }
   const srcs = d.sources || [];
   const sunId = Object.entries(sunSrcCnt).sort((a, b) => b[1] - a[1])[0]?.[0];
@@ -775,7 +781,7 @@ function measDay(dk) {
   if (!S.bs) return null; const list = [...S.bs.obs.keys()].map(h => ({h}));
   return measSlots(slotsFor(dk, {a: 0, b: 24}, list).filter(x => x.past));
 }
-function sunStTxt() { const st = S.bs?.sunSt; return st ? `DWD-Station ${titleCase(st.station_name)}, ${de(st.distance / 1000)} km` : 'DWD-Station'; }
+function sunStTxt() { const st = S.bs?.sunStRec || S.bs?.sunSt; return st ? `DWD-Station ${titleCase(st.station_name)}, ${de(st.distance / 1000)} km` : 'DWD-Station'; }
 function measKind(o, day) {
   if (nn(o.pr) && o.pr >= .1) return o.pr >= .5 ? 'rain' : 'drizzle';
   if (day && nn(o.sun)) return o.sun >= 45 ? 'clear' : o.sun >= 15 ? 'partly' : (o.cc ?? 100) < 85 ? 'cloudy' : 'overcast';
@@ -1548,7 +1554,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-22-3';
+const APP_V = '2026-12-22-4';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
