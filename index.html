@@ -108,6 +108,7 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 .strip .h b{display:block;font-size:16px}
 .strip .h .p{font-size:12px;color:var(--rain);font-weight:700;min-height:16px}
 .p.lo,.pp .lo{opacity:.5}
+.hrain{margin-top:8px;font-weight:700;font-size:16px}.hrain svg,.hsrc svg{vertical-align:-2px}
 .pq{font-size:10px;color:var(--mut);font-weight:500;line-height:1.1;white-space:nowrap}.strip .h .pq{min-height:11px}
 .r14 .pp .pq{display:block}.qq{font-size:10.5px;color:var(--mut);font-weight:500;margin-left:5px}
 </style>
@@ -440,7 +441,7 @@ function urls() {
     // kurze Abfrage nur für die letzten 36 Std.: liefert die Sonnenmessung der nächsten Station (lange Abfrage füllt sie teils mit MOSMIX)
     bsrec: `https://api.brightsky.dev/weather?lat=${la}&lon=${lo}&date=${encodeURIComponent(isoZ(now - 36 * HOUR))}&last_date=${encodeURIComponent(isoZ(now))}`,
     alerts: `https://api.brightsky.dev/alerts?lat=${la}&lon=${lo}`,
-    nc: `https://api.brightsky.dev/radar?lat=${la}&lon=${lo}&distance=6000&date=${encodeURIComponent(isoZ(now - 20 * 60e3))}&last_date=${encodeURIComponent(isoZ(now + 130 * 60e3))}`,
+    nc: `https://api.brightsky.dev/radar?lat=${la}&lon=${lo}&distance=6000&date=${encodeURIComponent(isoZ(now - 90 * 60e3))}&last_date=${encodeURIComponent(isoZ(now + 130 * 60e3))}`,
     radar: `https://api.brightsky.dev/radar?lat=${la}&lon=${lo}&distance=150000&date=${encodeURIComponent(isoZ(now - 60 * 60e3))}&last_date=${encodeURIComponent(isoZ(now + 125 * 60e3))}`,
     kp: 'https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json'
   };
@@ -1037,24 +1038,31 @@ function nowcast(R) {
     for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const x = x0 + dx, y = y0 + dy; if (x < 0 || y < 0 || x >= W || y >= H || dx * dx + dy * dy > 9) continue; near = Math.max(near, f.data[y * W + x]); }
     return {ms: f.ms, fc: f.fc, mmh: v * .12, near: near * .12};
   });
-  const now = Date.now(); const past = pts.filter(p => p.ms <= now + 2.5 * 60e3); const fut = pts.filter(p => p.ms > now);
-  const cur = past.length ? past[past.length - 1] : pts[0];
+  // Regen am Ort: ab 0,2 mm/h sofort, feiner Niesel (0,1–0,2 mm/h) erst, wenn ihn 3 Radarbilder hintereinander zeigen.
+  // Geprüft 23.12.2026 an 229 DWD-Stationen (914 Fälle): 0,2 allein erkennt 3 von 80 Regenmeldungen, 0,1 allein hat 47 % Fehlalarme, 3 × 0,1 erkennt 29 von 80 bei 7 Fehlalarmen.
+  const RAIN = .2, FINE = .1;
+  pts.forEach((p, i) => { p.wet = p.mmh >= RAIN || (i >= 2 && p.mmh >= FINE && pts[i - 1].mmh >= FINE && pts[i - 2].mmh >= FINE); });
+  const now = Date.now(); let ci = -1; pts.forEach((p, i) => { if (p.ms <= now + 2.5 * 60e3) ci = i; }); if (ci < 0) ci = 0;
+  const cur = pts[ci], fut = pts.filter(p => p.ms > now), rain = !!cur?.wet;
   const srcT = Math.max(...R.frames.map(f => f.src));
-  let msg, sub = '';
-  const RAIN = .2;
-  if (cur && cur.mmh >= RAIN) {
-    const stop = fut.findIndex((p, i) => p.mmh < RAIN && (fut[i + 1]?.mmh ?? 0) < RAIN);
-    msg = stop >= 0 ? `Es regnet – voraussichtlich bis ca. ${hm(fut[stop].ms)}` : 'Es regnet – mindestens die nächsten 2 Stunden';
-    sub = `aktuell ${intens(cur.mmh)}`;
+  let msg, sub = '', since = null, soon = false;
+  if (rain) {
+    let k = ci; while (k > 0 && (pts[k - 1].mmh >= FINE || (k > 1 && pts[k - 2].mmh >= FINE))) k--;
+    since = {ms: pts[k].ms, open: k === 0};
+    const fine = cur.mmh < RAIN, sTxt = since.open ? 'seit über einer Stunde' : `seit ca. ${hm(since.ms)}`;
+    const stop = fut.findIndex((p, i) => p.mmh < FINE && (fut[i + 1]?.mmh ?? 0) < FINE);
+    const more = fine ? fut.find(p => p.mmh >= .5) : null;
+    msg = `${fine ? 'Es nieselt leicht' : 'Es regnet'} ${sTxt}`;
+    sub = `aktuell ${intens(cur.mmh)}${more && (stop < 0 || more.ms < fut[stop].ms) ? ` · stärker ab ca. ${hm(more.ms)} (${intens(Math.max(...fut.map(p => p.mmh)))})` : ''} · ${stop >= 0 ? `voraussichtlich bis ca. ${hm(fut[stop].ms)}` : 'hält mindestens die nächsten 2 Stunden an'}`;
   } else {
-    const st = fut.find(p => p.mmh >= RAIN);
-    if (st) { const mins = Math.max(5, Math.round((st.ms - now) / 60e3 / 5) * 5); msg = `Regen in ca. ${mins} Min. (ab ${hm(st.ms)})`; sub = `erwartet: ${intens(Math.max(...fut.map(p => p.mmh)))}`; }
+    const st = fut.find(p => p.wet);
+    if (st) { soon = true; const mins = Math.max(5, Math.round((st.ms - now) / 60e3 / 5) * 5); msg = `Regen in ca. ${mins} Min. (ab ${hm(st.ms)})`; sub = `erwartet: ${intens(Math.max(...fut.map(p => p.mmh)))}`; }
     else if (fut.some(p => p.near >= RAIN) || (cur && cur.near >= RAIN)) { msg = 'Kein Regen direkt hier – aber Schauer in der Nähe'; sub = 'im Umkreis von ca. 3 km'; }
     else { msg = 'Kein Regen in den nächsten 2 Stunden'; }
   }
-  return {pts, msg, sub, srcT, cur};
+  return {pts, msg, sub, srcT, cur, rain, since, soon};
 }
-const intens = v => v < .5 ? 'leichter Niesel' : v < 2.5 ? 'leichter Regen' : v < 8 ? 'mäßiger Regen' : v < 25 ? 'starker Regen' : 'sehr starker Regen';
+const intens = v => v < .2 ? 'feiner Niesel' : v < .5 ? 'leichter Niesel' : v < 2.5 ? 'leichter Regen' : v < 8 ? 'mäßiger Regen' : v < 25 ? 'starker Regen' : 'sehr starker Regen';
 const RCOL = [[.1, [165, 216, 255, 140]], [.5, [116, 192, 252, 180]], [1, [51, 154, 240, 200]], [2, [28, 126, 214, 215]], [4, [64, 192, 87, 225]], [7, [250, 176, 5, 235]], [12, [253, 126, 20, 240]], [20, [240, 62, 62, 245]], [40, [190, 75, 219, 250]]];
 function rcol(mmh) { let c = null; for (const [th, col] of RCOL) if (mmh >= th) c = col; return c; }
 
@@ -1320,9 +1328,9 @@ function renderNow() {
     const im = {'clear-day': 'clear', 'clear-night': 'clear-n', 'partly-cloudy-day': 'partly', 'partly-cloudy-night': 'partly-n', cloudy: 'cloudy', fog: 'fog', wind: 'cloudy', rain: 'rain', sleet: 'sleet', snow: 'snow', hail: 'sleet', thunderstorm: 'thunder'};
     kind = im[cur.icon] || kind;
     const cm = {rain: 'rain', sleet: 'sleet', snow: 'snow', hail: 'sleet', thunderstorm: 'thunder'}[cur.condition];
-    if (cm && (cur.precipitation_60 > 0 || (S.nc?.cur?.mmh ?? 0) >= .2)) kind = cm;
+    if (cm && (cur.precipitation_60 > 0 || S.nc?.rain)) kind = cm;
   }
-  if (S.nc?.cur?.mmh >= .2 && !['rain', 'drizzle', 'snow', 'sleet', 'thunder'].includes(kind)) kind = S.nc.cur.mmh < .5 ? 'drizzle' : 'rain';
+  if (S.nc?.rain && !['rain', 'drizzle', 'snow', 'sleet', 'thunder'].includes(kind)) kind = S.nc.cur.mmh < .5 ? 'drizzle' : 'rain';
   const hk = ['rain', 'drizzle', 'showers'].includes(kind) ? 'k-rain' : kind === 'thunder' ? 'k-thunder' : ['snow', 'sleet'].includes(kind) ? 'k-snow' : kind === 'fog' ? 'k-fog' : !day ? 'k-night' : ['cloudy', 'overcast'].includes(kind) ? 'k-cloud' : '';
   const temp = cur?.temperature ?? c0?.t, d0 = S.days[0];
   const wind = cur ? cur.wind_speed_10 ?? cur.wind_speed_30 : c0?.ws, gust = cur ? cur.wind_gust_speed_10 ?? cur.wind_gust_speed_60 : c0?.gust;
@@ -1330,11 +1338,11 @@ function renderNow() {
   const st = cur?.station;
   const sst = cur?.sunStation, md = measDay(dayKey(Date.now()));
   const sunTxt = cur && nn(cur.sunshine_60) && (isDay(Date.now()) || cur.sunshine_60 > 0) ? `<br>${ICS} Sonne letzte Stunde ${de(cur.sunshine_60)} min${md && nn(md.sunH) ? ` · heute bisher ${de(md.sunH, 1)} Std.` : ''}${sst && sst.id !== st?.id ? ` (Station ${esc(titleCase(sst.station_name))}, ${de(sst.distance / 1000)} km)` : ''}` : '';
-  const hsrc = cur ? `Gemessen ${hm(Date.parse(cur.timestamp))} Uhr · DWD-Station ${esc(titleCase(st?.station_name || ''))}${st ? ` (${de(st.distance / 1000)} km entfernt)` : ''}${sunTxt}` : `Berechnet aus ${c0.n} Quellen (keine Messstation erreichbar)`;
+  const hsrc = cur ? `Gemessen ${hm(Date.parse(cur.timestamp))} Uhr · DWD-Station ${esc(titleCase(st?.station_name || ''))}${st ? ` (${de(st.distance / 1000)} km entfernt)` : ''}${S.nc?.rain ? `${cur.condition === 'dry' ? ', dort trocken' : ''}<br>${ICR} Regen: DWD-Radar direkt an deinem Ort, ${hm(S.nc.srcT)} Uhr` : ''}${sunTxt}` : `Berechnet aus ${c0.n} Quellen (keine Messstation erreichbar)`;
   let h = errBox();
   h += `<div class="hero ${hk}"><div class="hi">${icon(kind, 132)}</div>
     <div class="tmp">${de(temp)}°</div><div class="cond">${KTXT[kind] || ''}</div>
-    <div class="sub">Gefühlt ${de(c0?.at)}° · Heute ${de(d0?.tmin)}° bis ${de(d0?.tmax)}°</div>
+    <div class="sub">Gefühlt ${de(c0?.at)}° · Heute ${de(d0?.tmin)}° bis ${de(d0?.tmax)}°</div>${S.nc && (S.nc.rain || S.nc.soon) ? `<div class="hrain">${ICR} ${esc(S.nc.msg)}</div>` : ''}
     <div class="meta"><div><b>${de(wind)}</b><small>Wind km/h ${comp8(wdir)}</small></div><div><b>${de(gust)}</b><small>Böen km/h</small></div><div><b>${de(cur?.relative_humidity ?? c0?.rh)} %</b><small>Feuchte</small></div><div><b>${nn(cur?.visibility) ? de(cur.visibility / 1000) + ' km' : nn(c0?.vis) ? de(c0.vis / 1000) + ' km' : '–'}</b><small>Sicht</small></div></div>
     <div class="hsrc">${hsrc}</div></div>`;
   if (S.alerts && S.alerts.length) {
@@ -1342,7 +1350,7 @@ function renderNow() {
   } else if (S.alerts) h += `<div class="src" style="margin-top:10px">✓ Keine DWD-Warnung für ${esc(S.alertLoc?.name || 'diesen Ort')}</div>`;
   h += `<div id="alertNow">${alertHtml(true)}</div>`;
   if (S.nc) {
-    const nc = S.nc, W = 340, Hh = 64, pts = nc.pts, t0 = pts[0].ms, t1 = pts[pts.length - 1].ms, now = Date.now();
+    const nc = S.nc, W = 340, Hh = 64, pts = nc.pts.filter(p => p.ms >= Date.now() - 30 * 60e3), t0 = pts[0].ms, t1 = pts[pts.length - 1].ms, now = Date.now();
     const X = ms => 4 + (ms - t0) / (t1 - t0) * (W - 8), bw = Math.max(2, (W - 8) / pts.length - 1.5);
     const Y = v => Math.min(Hh - 16, 6 + Math.log1p(v * 2) / Math.log1p(40) * (Hh - 22));
     let bars = pts.map(p => { const col = rcol(Math.max(p.mmh, .1)); const hh = p.mmh >= .05 ? Y(p.mmh) : 1.5; return `<rect x="${X(p.ms) - bw / 2}" y="${Hh - 14 - hh}" width="${bw}" height="${hh}" rx="1" fill="${p.mmh >= .05 ? `rgb(${col[0]},${col[1]},${col[2]})` : 'var(--line)'}" opacity="${p.fc ? .75 : 1}"/>`; }).join('');
@@ -1352,7 +1360,7 @@ function renderNow() {
     h += `<div class="card nc"><h3>${esc(nc.msg)}</h3>${nc.sub ? `<div class="mut" style="font-size:14px">${esc(nc.sub)}</div>` : ''}<svg class="chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Regen am Standort in den nächsten 2 Stunden">${bars}</svg><div class="src">DWD-Regenradar genau an deinem Ort, alle 5 Min. · Radarlauf ${hm(nc.srcT)} Uhr · Vorhersage bis 2 Std. (hellere Balken)</div></div>`;
   } else h += `<div class="card"><h3>Radar-Kurzvorhersage nicht verfügbar</h3><div class="src">${esc(S.src.nc?.err || 'außerhalb des deutschen Radarverbunds?')}</div></div>`;
   const next = S.cons.filter(c => c.h >= nowH).slice(0, 25);
-  h += `<div class="card"><h3>Nächste 24 Stunden</h3><div class="strip">${next.map((c, i) => `<div class="h${i === 0 ? ' now' : ''}"><small>${i === 0 ? 'Jetzt' : hourOf(c.ms) + ' Uhr'}</small>${icon(kindOf(c, isDay(c.ms)), 34)}<b>${de(c.t)}°</b><div class="p${c.pop < .15 ? ' lo' : ''}">${nn(c.pop) ? de(c.pop * 100) + '%' : '–'}</div><div class="pq">${c.radar ? 'Radar' : qn(c.rY, c.rN)}</div></div>`).join('')}</div>
+  h += `<div class="card"><h3>Nächste 24 Stunden</h3><div class="strip">${next.map((c, i) => `<div class="h${i === 0 ? ' now' : ''}"><small>${i === 0 ? 'Jetzt' : hourOf(c.ms) + ' Uhr'}</small>${icon(i === 0 ? kind : kindOf(c, isDay(c.ms)), 34)}<b>${de(i === 0 ? temp : c.t)}°</b>${i === 0 && S.nc ? `<div class="p${S.nc.rain ? '' : ' lo'}">${S.nc.rain ? 'Regen' : 'trocken'}</div><div class="pq">Radar</div>` : `<div class="p${c.pop < .15 ? ' lo' : ''}">${nn(c.pop) ? de(c.pop * 100) + '%' : '–'}</div><div class="pq">${c.radar ? 'Radar' : qn(c.rY, c.rN)}</div>`}</div>`).join('')}</div>
     <div class="src">Prozent = Regenwahrscheinlichkeit (Anteil der Modelle mit Regen, gewichtet) · nächste 2 Std. aus dem DWD-Radar</div></div>`;
   const n24 = next.slice(0, 24); if (n24.length) {
     const sp = Math.max(...n24.map(c => c.spread)), unsure = n24.filter(c => c.pop > .3 && c.pop < .7).length;
@@ -1578,7 +1586,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-22-8';
+const APP_V = '2026-12-23-1';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
