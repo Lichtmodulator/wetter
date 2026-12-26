@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Sucrow Wetter – Lernseite Sonne</title>
+<style>body{font:15px/1.5 system-ui,sans-serif;margin:16px;max-width:900px}pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:#f3f4f6;padding:10px;border-radius:8px}</style></head>
+<body><h1>Lernseite Sonne</h1>
+<p>Vergleicht die Vorhersagen der letzten 86 Tage mit den Messungen der DWD-Stationen, eicht daraus die Sonnen-Prozente und testet jede Eichung blind. Quellen: Open-Meteo, DWD über Bright Sky. Dauert etwa 1–3 Minuten.</p>
+<p id="st">Start …</p><h2>Werte (lernen/werte.json)</h2><pre id="w">–</pre><p id="ps">–</p><h2>Bericht</h2><pre id="b">–</pre>
+<script type="module">
+import {laden, rechnen} from './kern.js?v=1';
+const $ = i => document.getElementById(i), sag = t => { $('st').textContent = t; }, warte = ms => new Promise(r => setTimeout(r, ms)), tag = new Date().toISOString().slice(0, 10);
+let C = null; try { for (const k of await caches.keys()) if (k.startsWith('lernen-') && k !== 'lernen-' + tag) await caches.delete(k); C = await caches.open('lernen-' + tag); } catch (e) {}
+async function J(u) {
+  const da = await C?.match(u); if (da) return da.json();
+  for (let v = 0; ; v++) { let r = null; try { r = await fetch(u); } catch (e) { if (v >= 5) throw e; }
+    if (r?.ok) { try { await C?.put(u, r.clone()); } catch (e) {} return r.json(); }
+    if (r && (v >= 5 || (r.status < 500 && r.status !== 429))) throw new Error(`HTTP ${r.status} ${u.slice(0, 80)} ${(await r.text()).slice(0, 160)}`);
+    sag(`Warte auf Server (${r?.status ?? 'Netz'}) …`); await warte(v < 2 ? 5e3 : 62e3); } }
+try {
+  const now = Date.now(), D = await laden({J, now, log: sag}); sag('Rechne …'); await warte(50);
+  const {werte, bericht} = rechnen(D), tgl = rechnen(D, {takt: 1}).bericht.test, k = bericht.test;
+  bericht.taeglich_statt_woechentlich = Object.fromEntries(Object.keys(k.chance).map(L => [L, {brier_woechentlich: k.chance[L].neu.brier, brier_taeglich: tgl.chance[L].neu.brier}]));
+  const w = JSON.stringify({stand: tag, region: {lat: 51.1, lon: 7.0, km: 220}, stationen: D.st.map(x => x.name), test: {von: bericht.zeitraum_test[0], bis: bericht.zeitraum_test[1], brier: Object.fromEntries(Object.entries(k.chance).map(([L, v]) => [L, [v.bisher.brier, v.neu.brier]])), kurz_min: Object.fromEntries(Object.entries(k.kurz).map(([h, v]) => [h, v.fehler_min]))}, ...werte});
+  const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(w)))].map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 16);
+  $('w').textContent = w; $('ps').textContent = 'Prüfsumme ' + h; $('b').textContent = JSON.stringify(bericht); sag('FERTIG');
+} catch (e) { sag('FEHLER: ' + e.message); }
+</script></body></html>
