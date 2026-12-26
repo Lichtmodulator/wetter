@@ -23,7 +23,8 @@ export async function laden({J, now, tage = 86, log = () => {}}) {
   const s = await J(`${BS}/sources?lat=51.1&lon=7.0&max_dist=140000`), cand = new Map();
   for (const q of s.sources) if (q.observation_type === 'current' && q.dwd_station_id && Date.parse(q.last_record) > now - 2 * D) cand.set(q.dwd_station_id, q);
   let st = [];
-  for (const q of cand.values()) { try { const j = await J(`${BS}/weather?dwd_station_id=${q.dwd_station_id}&date=${iso((end - 3) * D)}&last_date=${iso((end - 1) * D)}`); if (j.weather.filter(w => nn(w.sunshine)).length >= 40) st.push({id: q.dwd_station_id, name: q.station_name, lat: q.lat, lon: q.lon, d: q.distance}); } catch (e) {} }
+  const L = [...cand.values()]; let i = 0;
+  await Promise.all(Array.from({length: 5}, async () => { while (i < L.length) { const q = L[i++]; try { const j = await J(`${BS}/weather?dwd_station_id=${q.dwd_station_id}&date=${iso((end - 3) * D)}&last_date=${iso((end - 1) * D)}`, 0); if (j.weather.filter(w => nn(w.sunshine)).length >= 40) st.push({id: q.dwd_station_id, name: q.station_name, lat: q.lat, lon: q.lon, d: q.distance}); } catch (e) { /* Station ohne Daten: auslassen */ } } }));
   st.sort((a, b) => a.d - b.d); st = st.slice(0, 8); log('Stationen: ' + st.map(x => x.name).join(', '));
   for (const x of st) {
     const o = await J(`${BS}/weather?dwd_station_id=${x.id}&date=${von}T00:00Z&last_date=${bis}T23:00Z`), ty = Object.fromEntries(o.sources.map(q => [q.id, q.observation_type])); x.obs = new Map();
