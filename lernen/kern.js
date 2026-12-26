@@ -52,27 +52,30 @@ export function rechnen({st, start, end}, {testTage = 56, lern = 60, takt = 7} =
   const wavg = (v, w) => { let s = 0, sw = 0; v.forEach((q, j) => { if (nn(q)) { s += w[j] * q; sw += w[j]; } }); return sw ? s / sw : null; };
   // ---- Eichung lernen (nur Tage < d) ----
   const KS = [1, 2, 3, 4];
-  const lerne = d => {
+  const lerne = (d, sts = st, wahr = q => q.o, nur = LEADS) => {
     const out = {chance: {}, stunde: {}, kurz: {}};
-    for (const L of LEADS) { const X = [], Y = [], Xh = [], Yh = [];
-      for (const x of st) for (let k = Math.max(start, d - lern); k < d; k++) { for (const hs of segs(x, k)) { if (!hs || hs.some(q => q.m[L] === null)) continue; X.push([1, mean(hs.map(q => q.m[L]))]); Y.push(mean(hs.map(q => q.o)) >= .5 ? 1 : 0); } for (const q of x.day.get(k) || []) if (q.o !== null && q.m[L] !== null) { Xh.push([1, q.m[L]]); Yh.push(q.o); } }
-      if (X.length < 100) continue; out.chance[L] = logit(X, Y); out.stunde[L] = ridge(Xh, Yh, 1, [0, 1]); }
-    for (const k of KS) { const X = [], Y = []; for (const x of st) for (let t = Math.max(start, d - lern); t < d; t++) { const r = x.day.get(t); if (!r) continue; for (let i = 0; i + k < r.length; i++) { const q = r[i], z = r[i + k]; if (z.h !== q.h + k || q.sat === null || z.o === null || z.m[0] === null || q.m[0] === null) continue; X.push([1, z.m[0], q.sat, q.m[0]]); Y.push(z.o); } } if (X.length >= 200) out.kurz[k] = ridge(X, Y, 1, [0, 1, 0, 0]); }
+    for (const L of nur) { const X = [], Y = [], Xh = [], Yh = [];
+      for (const x of sts) for (let k = Math.max(start, d - lern); k < d; k++) { for (const hs of segs(x, k)) { if (!hs || hs.some(q => q.m[L] === null)) continue; X.push([1, mean(hs.map(q => q.m[L]))]); const w = hs.map(wahr); if (w.some(v => v === null)) { X.pop(); continue; } Y.push(mean(w) >= .5 ? 1 : 0); } for (const q of x.day.get(k) || []) if (q.o !== null && q.m[L] !== null) { Xh.push([1, q.m[L]]); Yh.push(q.o); } }
+      if (X.length < (sts.length > 1 ? 100 : 25)) continue; out.chance[L] = logit(X, Y); out.stunde[L] = ridge(Xh, Yh, 1, [0, 1]); }
+    if (nur === LEADS) for (const k of KS) { const X = [], Y = []; for (const x of sts) for (let t = Math.max(start, d - lern); t < d; t++) { const r = x.day.get(t); if (!r) continue; for (let i = 0; i + k < r.length; i++) { const q = r[i], z = r[i + k]; if (z.h !== q.h + k || q.sat === null || z.o === null || z.m[0] === null || q.m[0] === null) continue; X.push([1, z.m[0], q.sat, q.m[0]]); Y.push(z.o); } } if (X.length >= 200) out.kurz[k] = ridge(X, Y, 1, [0, 1, 0, 0]); }
     return out; };
   // ---- Blindtest ----
   const T0 = end - testTage + 1, neu = () => ({n: 0, br: 0, h: 0, m: 0, fa: 0, cr: 0, bins: Array.from({length: 5}, () => [0, 0, 0])}), nS = () => ({n: 0, ae: 0, b: 0}), P = {}, S = {}, K = {}, Wo = {}, faelle = [], B = {ohne: neu(), mit: neu()};
   const add = (r, p, y) => { r.n++; r.br += (p - y) ** 2; if (p >= .5) y ? r.h++ : r.fa++; else y ? r.m++ : r.cr++; const b = r.bins[Math.min(4, Math.floor(p * 5))]; b[0]++; b[1] += p; b[2] += y; };
   const addS = (r, p, o) => { r.n++; r.ae += Math.abs(p - o); r.b += p - o; };
   const wk = d => { const t = new Date(d * D), th = new Date(t); th.setUTCDate(t.getUTCDate() + 3 - (t.getUTCDay() + 6) % 7); const j = Date.UTC(th.getUTCFullYear(), 0, 4), jw = new Date(j); return th.getUTCFullYear() + '-W' + String(1 + Math.round(((th - j) / D - 3 + (jw.getUTCDay() + 6) % 7) / 7)).padStart(2, '0'); };
+  // Lernort-Vergleich (1 Tag vorher): alle Stationen | ohne die Station, an der geprüft wird (= Ort ohne eigene Station) | nur der Satellit am Ort selbst
+  const LO = {alle: neu(), ohne_eigene_station: neu(), nur_satellit_am_ort: neu()}; let co = null;
   // takt = 7: Im Test wird wie im echten Betrieb nur einmal pro Woche neu geeicht
   let c = null; const erst = Math.max(T0, start + 25);
   for (let d = erst; d <= end; d++) {
-    if (!c || (d - erst) % takt === 0) c = lerne(d);
+    if (!c || (d - erst) % takt === 0) { c = lerne(d); if (takt > 1) co = st.map(x => [lerne(d, st.filter(y => y !== x), q => q.o, [1]).chance[1], lerne(d, [x], q => q.sat, [1]).chance[1]]); }
     for (const x of st) { const a = appL(x, d), r = x.day.get(d); if (!r) continue;
       for (const L of LEADS) { if (!c.chance[L]) continue; const p = P[L] ||= {bisher: neu(), neu: neu()};
         segs(x, d).forEach((hs, si) => { if (!hs || hs.some(q => q.m[L] === null)) return; const o = mean(hs.map(q => q.o)), y = o >= .5 ? 1 : 0;
           const alt = wavg(IDS.map((_, j) => { const v = hs.map(q => x.f[L][j]?.[q.k]); return v.every(nn) ? v.filter(z => z * a.fac[j] >= 1 / 3).length / v.length : null; }), a.w), mm = mean(hs.map(q => q.m[L])), pn = sig(c.chance[L][0] + c.chance[L][1] * mm);
           add(p.bisher, alt, y); add(p.neu, pn, y);
+          if (L === 1 && co) { const [e1, e2] = co[st.indexOf(x)]; if (e1 && e2) { add(LO.alle, pn, y); add(LO.ohne_eigene_station, sig(e1[0] + e1[1] * mm), y); add(LO.nur_satellit_am_ort, sig(e2[0] + e2[1] * mm), y); } }
           if (L === 1) { const w = Wo[wk(d)] ||= {bisher: neu(), neu: neu(), von: iso(d * D)}; w.bis = iso(d * D); add(w.bisher, alt, y); add(w.neu, pn, y); if (d > end - 14) faelle.push({tag: iso(d * D), station: x.name, zeit: SEG[si], gemessen_anteil: r2(o, 2), chance_neu: r2(pn, 2), chance_bisher: r2(alt, 2), modelle_sonnig: IDS.filter((_, j) => { const v = hs.map(q => x.f[1][j]?.[q.k]); return v.every(nn) && mean(v) >= .5; }).length, satellit: r2(mean(hs.map(q => q.sat)), 2), fehler: Math.abs(pn - o)}); } });
         if (r.every(q => q.o !== null && q.m[L] !== null)) { const o = r.reduce((z, q) => z + q.o, 0), e = S[L] ||= {bisher: nS(), neu: nS()}; const f = wavg(IDS.map((_, j) => { const v = r.map(q => x.f[L][j]?.[q.k]); return v.every(nn) ? v.reduce((z, q) => z + q, 0) * a.fac[j] : null; }), a.w); if (nn(f)) { addS(e.bisher, f, o); addS(e.neu, r.reduce((z, q) => z + clamp(c.stunde[L][0] + c.stunde[L][1] * q.m[L], 0, 1), 0), o); } } }
       // Kurzfrist: letzte Satellitenstunde -> nächste 1–4 Std.
@@ -84,7 +87,7 @@ export function rechnen({st, start, end}, {testTage = 56, lern = 60, takt = 7} =
   }
   const fP = r => ({n: r.n, brier: r2(r.br / r.n, 4), erkannt: [r.h, r.h + r.m], fehlalarm: [r.fa, r.h + r.fa], stufen: r.bins.map(b => b[0] ? [Math.round(b[1] / b[0] * 100), Math.round(b[2] / b[0] * 100), b[0]] : null)}), fS = r => ({n: r.n, fehler_h: r2(r.ae / r.n), verzerrung_h: r2(r.b / r.n)});
   const m2 = (o, f) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, f(v)]));
-  const test = {chance: m2(P, p => m2(p, fP)), tagesstunden: m2(S, p => m2(p, fS)), kurz: m2(K, e => ({n: e.ohne.n, fehler_min: [r2(e.ohne.ae / e.ohne.n * 60, 1), r2(e.mit.ae / e.mit.n * 60, 1)], ohne: fP(e.zo), mit: fP(e.zm)})), kurz_tageszeit: m2(B, fP)};
+  const test = {chance: m2(P, p => m2(p, fP)), tagesstunden: m2(S, p => m2(p, fS)), kurz: m2(K, e => ({n: e.ohne.n, fehler_min: [r2(e.ohne.ae / e.ohne.n * 60, 1), r2(e.mit.ae / e.mit.n * 60, 1)], ohne: fP(e.zo), mit: fP(e.zm)})), kurz_tageszeit: m2(B, fP), lernort: takt > 1 ? m2(LO, fP) : undefined};
   // ---- endgültige Werte, nur eingeschaltet, wenn der Blindtest besser war ----
   const w = lerne(end + 1), rn = v => v.map(q => r2(q, 4));
   const werte = {chance: {}, stunde: {}, kurz: {}, aktiv: {chance: {}, stunde: {}, kurz: {}}};
