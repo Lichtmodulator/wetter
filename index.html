@@ -1445,7 +1445,7 @@ function renderNow() {
   h += `<div class="src" style="text-align:center;margin:22px 0 4px">Sucrow Wetter · privates Projekt · ohne Gewähr<br>Daten: Deutscher Wetterdienst, Open-Meteo (CC BY 4.0), NOAA · Karte © OpenStreetMap</div>`;
   el.innerHTML = h;
 }
-const titleCase = s => s.toLowerCase().replace(/(^|[\s-(])\S/g, m => m.toUpperCase());
+const titleCase = s => s.toLowerCase().replace(/\p{L}+/gu, w => w[0].toUpperCase() + w.slice(1));
 function render3() {
   const el = $('#v-3tage'); if (!S.days.length) { el.innerHTML = errBox() + '<div class="card">Keine Daten.</div>'; return; }
   let ds = S.days.slice(0, 4); if (ds[0] && ds[0].hrs.length < 6) ds = ds.slice(1); ds = ds.slice(0, 3);
@@ -1661,7 +1661,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-27-2';
+const APP_V = '2026-12-27-3';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
