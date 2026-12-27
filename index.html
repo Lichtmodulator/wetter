@@ -450,15 +450,7 @@ function urls() {
   };
 }
 
-async function loadAll() {
-  if (S.loading) return; S.loading = true; setBusy(true);
-  const u = urls(); const tok = S.loc.lat + ',' + S.loc.lon; S.radar = null;
-  const [om, bs, cur, al, prev, nc, kp, bsrec, sat, cal] = await Promise.all([
-    getJSON(u.om, 'om').then(async d => { if (d) return d; await new Promise(r => setTimeout(r, 4000)); return getJSON(u.om, 'om'); }), getJSON(u.bs, 'bs'), getJSON(u.bscur, 'bscur'), getJSON(u.alerts, 'alerts'),
-    getJSON(u.prev, 'prev'), getJSON(u.nc, 'nc', 15000).then(d => d && decodeRadar(d)).catch(() => null), getJSON(u.kp, 'kp', 10000), getJSON(u.bsrec, 'bsrec', 15000),
-    getJSON(u.sat, 'sat', 12000), getJSON(u.cal, 'cal', 8000)
-  ]);
-  if (tok !== S.loc.lat + ',' + S.loc.lon) { S.loading = false; return; }
+function uebernehmen({om, bs, cur, al, prev, nc, kp, bsrec, sat, cal}) {
   try {
     S.om = om ? processOM(om) : null;
     if (om && om.timezone) setTZ(om.timezone);
@@ -477,6 +469,27 @@ async function loadAll() {
     BSC.clear(); S.cons = consensus(); S.cmap = new Map(S.cons.map(c => [c.h, c])); radarBlend(); S.days = buildDays();
     S.loadedAt = Date.now();
   } catch (e) { console.error(e); S.fatal = String(e); }
+}
+async function loadAll() {
+  if (S.loading) return; S.loading = true; setBusy(true);
+  const u = urls(); const tok = S.loc.lat + ',' + S.loc.lon; S.radar = null;
+  // Jede Quelle lädt für sich. Nach 7 Sekunden zeigt die App, was da ist, und rechnet neu, sobald der Rest kommt (Fehler gefunden 27.12.2026: ein hängender Dienst ließ die Seite über 30 Sekunden leer)
+  const t0 = Date.now(), R = {}, src = {
+    om: () => getJSON(u.om, 'om', 20000).then(async d => { if (d || Date.now() - t0 > 6000) return d; await new Promise(r => setTimeout(r, 3000)); return getJSON(u.om, 'om', 15000); }),
+    bs: () => getJSON(u.bs, 'bs'), cur: () => getJSON(u.bscur, 'bscur'), al: () => getJSON(u.alerts, 'alerts'), prev: () => getJSON(u.prev, 'prev'),
+    nc: () => getJSON(u.nc, 'nc', 15000).then(d => d && decodeRadar(d)).catch(() => null), kp: () => getJSON(u.kp, 'kp', 10000), bsrec: () => getJSON(u.bsrec, 'bsrec', 15000),
+    sat: () => getJSON(u.sat, 'sat', 12000), cal: () => getJSON(u.cal, 'cal', 8000)
+  };
+  const all = Promise.all(Object.entries(src).map(async ([k, f]) => { R[k] = await f(); })).then(() => true);
+  const fertig = await Promise.race([all, new Promise(r => setTimeout(() => r(false), 7000))]), weg = () => tok !== S.loc.lat + ',' + S.loc.lon;
+  if (!fertig) {
+    if (weg()) { S.loading = false; return; }
+    // nur wenn noch nichts zu sehen ist – eine volle Anzeige wird nie durch eine halbe ersetzt
+    if (!S.cons.length && (R.om || R.bs)) { uebernehmen(R); renderAll(); $('#stamp').textContent = 'Erste Werte – weitere Quellen laden …'; }
+    await all;
+  }
+  if (weg()) { S.loading = false; return; }
+  uebernehmen(R);
   S.loading = false; setBusy(false); renderAll();
   setTimeout(() => { if (!document.hidden && tok === S.loc.lat + ',' + S.loc.lon) loadFc(false, true).catch(e => console.error(e)); }, 2500);
   S.ens = null; renderInfo();
@@ -1383,7 +1396,7 @@ function renderStamp() {
   $('#stamp').textContent = S.loadedAt ? `Stand ${hm(S.loadedAt)} Uhr · ${(() => { const f = S.cons.filter(c => c.h >= Math.floor(Date.now() / HOUR)).slice(0, 24); return f.length ? Math.max(...f.map(c => c.n)) : 0; })()} Quellen im Konsens` + (bad.length ? ` · ${bad.length} Quelle(n) nicht erreichbar` : '') : 'Lädt Daten …';
 }
 function errBox() {
-  const bad = Object.entries(S.src).filter(([k, v]) => !v.ok && !['radar', 'ens', 'kp'].includes(k));
+  const bad = Object.entries(S.src).filter(([k, v]) => !v.ok && !['radar', 'ens', 'kp', 'sat', 'cal'].includes(k));
   if (S.fatal) return `<div class="err">Verarbeitungsfehler: ${esc(S.fatal)}</div>`;
   return bad.length ? `<div class="err">Nicht erreichbar: ${bad.map(([k, v]) => esc(SRC_NAMES[k] + ' (' + v.err + ')')).join(', ')}. Die App rechnet mit den übrigen Quellen weiter.</div>` : '';
 }
@@ -1665,7 +1678,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-27-6';
+const APP_V = '2026-12-27-7';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
