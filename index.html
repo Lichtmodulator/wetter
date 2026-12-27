@@ -454,7 +454,7 @@ async function loadAll() {
   if (S.loading) return; S.loading = true; setBusy(true);
   const u = urls(); const tok = S.loc.lat + ',' + S.loc.lon; S.radar = null;
   const [om, bs, cur, al, prev, nc, kp, bsrec, sat, cal] = await Promise.all([
-    getJSON(u.om, 'om'), getJSON(u.bs, 'bs'), getJSON(u.bscur, 'bscur'), getJSON(u.alerts, 'alerts'),
+    getJSON(u.om, 'om').then(async d => { if (d) return d; await new Promise(r => setTimeout(r, 4000)); return getJSON(u.om, 'om'); }), getJSON(u.bs, 'bs'), getJSON(u.bscur, 'bscur'), getJSON(u.alerts, 'alerts'),
     getJSON(u.prev, 'prev'), getJSON(u.nc, 'nc', 15000).then(d => d && decodeRadar(d)).catch(() => null), getJSON(u.kp, 'kp', 10000), getJSON(u.bsrec, 'bsrec', 15000),
     getJSON(u.sat, 'sat', 12000), getJSON(u.cal, 'cal', 8000)
   ]);
@@ -1661,7 +1661,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-27-3';
+const APP_V = '2026-12-27-4';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
