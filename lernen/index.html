@@ -14,7 +14,7 @@ async function J(u, max = 5) {
   for (let v = 0; ; v++) { let r = null; try { r = await fetch(u); } catch (e) { if (v >= max) throw e; }
     if (r?.ok) { try { await C?.put(u, r.clone()); } catch (e) {} return r.json(); }
     if (r && (v >= max || (r.status < 500 && r.status !== 429))) throw new Error(`HTTP ${r.status} ${u.slice(0, 80)} ${(await r.text()).slice(0, 160)}`);
-    sag(`Warte auf Server (${r?.status ?? 'Netz'}) …`); await warte(v < 2 ? 5e3 : 62e3); } }
+    sag(`Warte auf Server (${r?.status ?? 'Netz'}): Versuch ${v + 1}, ${new URL(u).hostname} ${u.replace(/.*latitude|.*station_id/, '').slice(0, 60)} …`); await warte(v < 2 ? 5e3 : 62e3); } }
 try {
   const now = Date.now(), D = await laden({J, now, log: sag}); sag('Rechne …'); await warte(50);
   const {werte, bericht} = rechnen(D), tgl = rechnen(D, {takt: 1}).bericht.test, k = bericht.test;
