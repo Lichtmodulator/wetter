@@ -489,6 +489,13 @@ async function loadAll() {
     await all;
   }
   if (weg()) { S.loading = false; return; }
+  // Fallen die 9 Modelle aus, gilt höchstens 3 Stunden der letzte vollständige Stand (mit Uhrzeit), und die App versucht es bis zu 5-mal im Hintergrund neu
+  S.omAlt = null;
+  if (R.om) { S.omRoh = {tok, d: R.om, at: Date.now()}; S.omNeu = 0; }
+  else {
+    if (S.omRoh?.tok === tok && Date.now() - S.omRoh.at < 3 * HOUR) { R.om = S.omRoh.d; S.omAlt = S.omRoh.at; }
+    if ((S.omNeu = (S.omNeu || 0) + 1) <= 5) setTimeout(() => { if (!document.hidden && !weg()) loadAll(); }, 25000);
+  }
   uebernehmen(R);
   S.loading = false; setBusy(false); renderAll();
   setTimeout(() => { if (!document.hidden && tok === S.loc.lat + ',' + S.loc.lon) loadFc(false, true).catch(e => console.error(e)); }, 2500);
@@ -1398,7 +1405,7 @@ function renderStamp() {
 function errBox() {
   const bad = Object.entries(S.src).filter(([k, v]) => !v.ok && !['radar', 'ens', 'kp', 'sat', 'cal'].includes(k));
   if (S.fatal) return `<div class="err">Verarbeitungsfehler: ${esc(S.fatal)}</div>`;
-  return bad.length ? `<div class="err">Nicht erreichbar: ${bad.map(([k, v]) => esc(SRC_NAMES[k] + ' (' + v.err + ')')).join(', ')}. Die App rechnet mit den übrigen Quellen weiter.</div>` : '';
+  return bad.length ? `<div class="err">Nicht erreichbar: ${bad.map(([k, v]) => esc(SRC_NAMES[k] + ' (' + v.err + ')')).join(', ')}. ${S.omAlt ? `Die 9 Modelle sind vom letzten Stand (${hm(S.omAlt)} Uhr).` : 'Die App rechnet mit den übrigen Quellen weiter.'}${S.src.om && !S.src.om.ok && (S.omNeu || 0) <= 5 ? ' Neuer Versuch läuft automatisch.' : ''}</div>` : '';
 }
 function renderNow() {
   const el = $('#v-jetzt'); const nowH = Math.floor(Date.now() / HOUR);
@@ -1678,7 +1685,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-27-7';
+const APP_V = '2026-12-27-8';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
