@@ -314,6 +314,7 @@ const VARMAP = {t: 'temperature_2m', at: 'apparent_temperature', rh: 'relative_h
 const ENS = {icon_seamless_eps: {name: 'DWD ICON-EPS', w: .2}, ecmwf_ifs025_ensemble: {name: 'ECMWF ENS', w: .35}, ecmwf_aifs025_ensemble: {name: 'ECMWF AIFS-ENS (KI)', w: .25}, ncep_gefs_seamless: {name: 'NOAA GEFS', w: .2}};
 const SRC_NAMES = {om: 'Open-Meteo: 9 Wettermodelle', prev: 'Open-Meteo: Modell-Rückblick 30 Tage', ens: 'Open-Meteo: Ensembles (173 Läufe)', bs: 'DWD über Bright Sky: Messwerte + MOSMIX', bscur: 'DWD über Bright Sky: aktuelle Messung', bsrec: 'DWD über Bright Sky: Messungen letzte 36 Std.', sat: 'Satellit (EUMETSAT/DWD über Open-Meteo): Sonne am Ort', cal: 'Eigene Eichung der Sonnen-Prozente (wöchentlich)', alerts: 'DWD-Unwetterwarnungen', nc: 'DWD-Radar am Standort (Nowcast)', radar: 'DWD-Radar Karte', fcmap: 'DWD-Kartendienst: ICON-EU Niederschlag 5 Tage', kp: 'NOAA: Kp-Index (Weltraumwetter)'};
 
+const SRC_KURZ = {om: '9 Wettermodelle', prev: 'Modell-Rückblick', bs: 'DWD-Messwerte', bscur: 'aktuelle DWD-Messung', bsrec: 'DWD-Messungen 36 Std.', sat: 'Satellit', cal: 'Eichung', alerts: 'DWD-Warnungen', nc: 'Regenradar', fcmap: '5-Tage-Regenkarte', kp: 'Kp-Index'};
 const S = {
   loc: ls('wx.loc') || DEF_LOC, favs: ls('wx.favs') || [], drone: ls('wx.drone') || 'mavic4', showModels: false,
   tz: 'Europe/Berlin', src: {}, om: null, bs: null, cur: null, alerts: null, ver: null, W: null, cons: [], days: [],
@@ -498,6 +499,14 @@ async function loadAll() {
   }
   uebernehmen(R);
   S.loading = false; setBusy(false); renderAll();
+  // Einzelne ausgefallene Quellen still nachladen (nach 6 und 30 Sekunden); die 9 Modelle haben oben ihren eigenen Weg
+  S.R = R; const KEY = {cur: 'bscur', al: 'alerts'};
+  (async () => { for (const w of [6000, 30000]) {
+    const aus = Object.keys(src).filter(k => k !== 'om' && S.src[KEY[k] || k] && !S.src[KEY[k] || k].ok); if (!aus.length) return;
+    await new Promise(r => setTimeout(r, w)); if (weg() || S.loading || S.R !== R || document.hidden) return;
+    const neu = await Promise.all(aus.map(async k => { const v = await src[k](); if (v) R[k] = v; return !!v; }));
+    if (weg() || S.loading || S.R !== R) return; if (neu.some(Boolean)) uebernehmen(R); if (neu.some(Boolean)) renderAll(); else renderStamp();
+  } })().catch(e => console.error(e));
   setTimeout(() => { if (!document.hidden && tok === S.loc.lat + ',' + S.loc.lon) loadFc(false, true).catch(e => console.error(e)); }, 2500);
   S.ens = null; renderInfo();
   const ens = await getJSON(u.ens, 'ens', 30000);
@@ -505,7 +514,7 @@ async function loadAll() {
   try { S.ens = ens ? processEns(ens) : null; } catch (e) { console.error(e); S.ens = null; }
   BSC.clear();
   render14(); renderInfo(); renderDrone();
-  const an = $('#alertNow'); if (an) an.innerHTML = alertHtml(true);
+  for (const id of ['#alertNow', '#alert3']) { const an = $(id); if (an) an.innerHTML = alertHtml(true); }
   if (view() === 'radar') loadRadar();
 }
 
@@ -844,8 +853,9 @@ function calHour(h) {
 function calChance(slots) { const v = slots.filter(x => x.light).map(x => calHour(x.h)); if (!v.length || v.some(x => !x)) return null; const c = S.cal.chance[v[0].L]; return {p: sigm(c[0] + c[1] * v.reduce((p, x) => p + x.m, 0) / v.length), kurz: v.some(x => x.kurz)}; }
 // vergangene Stunde: Sonnenminuten laut Satellit am Ort, sonst laut Station
 const pastSun = h => S.sat?.hrs.get(h) ?? S.bs?.obs.get(h)?.sun;
-// Symbol der nächsten Stunden: Ist kein Regen/Nebel gemeldet, zählt die Kurzfrist-Rechnung mit Satellit statt nur der Bewölkung
-function kindSat(c, day) { const k = kindOf(c, day); if (!day || !['clear', 'partly', 'cloudy', 'overcast'].includes(k) || !slotMeta(c.h).light) return k; const x = calHour(c.h); return !x?.kurz ? k : x.E >= .5 ? 'clear' : x.E >= .2 ? 'partly' : k === 'overcast' ? k : 'cloudy'; }
+// Stundensymbol: Ist kein Regen/Nebel gemeldet, zählt bei Tageslicht die geeichte Sonne – dieselbe Rechnung wie Tageszeiten und Shooting-Alert.
+// Vorher zählte nur die Bewölkung: hohe dünne Wolken ergaben „Wolken“, obwohl darüber 63 % Sonne stand (Hinweis Alexander 27.12.2026)
+function kindSat(c, day) { const k = kindOf(c, day); if (!day || !['clear', 'partly', 'cloudy', 'overcast'].includes(k) || !slotMeta(c.h).light) return k; const x = calHour(c.h); return !x ? k : x.E >= .5 ? 'clear' : x.E >= .2 ? 'partly' : k === 'overcast' ? k : 'cloudy'; }
 // ---- Gemessen statt vorhergesagt: vergangene Stunden zeigen die DWD-Messung (Wunsch 22.12.2026: Sonne ab 13 Uhr war in der App nicht zu sehen) ----
 function measSlots(slots) {
   // Sonne: Satellit am Ort (sat = true), sonst die nächste DWD-Station; stH = Sonne an der Station zum Vergleich
@@ -1400,7 +1410,7 @@ function renderAll() { renderStamp(); renderNow(); render3(); render14(); render
 function renderStamp() {
   $('#locName').textContent = S.loc.name;
   const bad = Object.entries(S.src).filter(([k, v]) => !v.ok && k !== 'radar' && k !== 'ens');
-  $('#stamp').textContent = S.loadedAt ? `Stand ${hm(S.loadedAt)} Uhr · ${(() => { const f = S.cons.filter(c => c.h >= Math.floor(Date.now() / HOUR)).slice(0, 24); return f.length ? Math.max(...f.map(c => c.n)) : 0; })()} Quellen im Konsens` + (bad.length ? ` · ${bad.length} Quelle(n) nicht erreichbar` : '') : 'Lädt Daten …';
+  $('#stamp').textContent = S.loadedAt ? `Stand ${hm(S.loadedAt)} Uhr · ${(() => { const f = S.cons.filter(c => c.h >= Math.floor(Date.now() / HOUR)).slice(0, 24); return f.length ? Math.max(...f.map(c => c.n)) : 0; })()} Quellen im Konsens` + (bad.length ? ` · fehlt gerade: ${bad.map(([k]) => SRC_KURZ[k] || k).join(', ')}` : '') : 'Lädt Daten …';
 }
 function errBox() {
   const bad = Object.entries(S.src).filter(([k, v]) => !v.ok && !['radar', 'ens', 'kp', 'sat', 'cal'].includes(k));
@@ -1419,7 +1429,7 @@ function renderNow() {
     const cm = {rain: 'rain', sleet: 'sleet', snow: 'snow', hail: 'sleet', thunderstorm: 'thunder'}[cur.condition];
     if (cm && (cur.precipitation_60 > 0 || S.nc?.rain)) kind = cm;
   }
-  if (S.nc?.rain && !['rain', 'drizzle', 'snow', 'sleet', 'thunder'].includes(kind)) kind = S.nc.cur.mmh < .5 ? 'drizzle' : 'rain';
+  if (S.nc?.rain && !['snow', 'sleet', 'thunder'].includes(kind)) kind = S.nc.cur.mmh < .2 ? 'drizzle' : 'rain';
   // Umgekehrt genauso (Regel 14, Fehler gefunden 27.12.2026): Regen an der Station, aber Radar am Ort trocken → kein Regensymbol, sondern Bewölkung
   const stRain = !!S.nc && !S.nc.rain && ['rain', 'drizzle', 'snow', 'sleet', 'showers'].includes(kind);
   if (stRain) { const cc = cur?.cloud_cover ?? c0?.cc ?? 100; kind = cc < 30 ? (day ? 'clear' : 'clear-n') : cc < 65 ? (day ? 'partly' : 'partly-n') : cc < 88 ? 'cloudy' : 'overcast'; }
@@ -1455,7 +1465,7 @@ function renderNow() {
     h += `<div class="card nc"><h3>${esc(nc.msg)}</h3>${nc.sub ? `<div class="mut" style="font-size:14px">${esc(nc.sub)}</div>` : ''}<svg class="chart" viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Regen am Standort in den nächsten 2 Stunden">${bars}</svg><div class="src">DWD-Regenradar genau an deinem Ort, alle 5 Min. · Radarlauf ${hm(nc.srcT)} Uhr · Vorhersage bis 2 Std. (hellere Balken)</div></div>`;
   } else h += `<div class="card"><h3>Radar-Kurzvorhersage nicht verfügbar</h3><div class="src">${esc(S.src.nc?.err || 'außerhalb des deutschen Radarverbunds?')}</div></div>`;
   const next = S.cons.filter(c => c.h >= nowH).slice(0, 25);
-  h += `<div class="card"><h3>Nächste 24 Stunden</h3><div class="strip">${next.map((c, i) => `<div class="h${i === 0 ? ' now' : ''}"><small>${i === 0 ? 'Jetzt' : hourOf(c.ms) + ' Uhr'}</small>${icon(i === 0 ? kind : kindSat(c, isDay(c.ms)), 34)}<b>${de(i === 0 ? temp : c.t)}°</b>${i === 0 && S.nc ? `<div class="p${S.nc.rain ? '' : ' lo'}">${S.nc.rain ? 'Regen' : 'trocken'}</div><div class="pq">Radar</div>` : `<div class="p${c.pop < .15 ? ' lo' : ''}">${nn(c.pop) ? de(c.pop * 100) + '%' : '–'}</div><div class="pq">${c.radar ? 'Radar' : qn(c.rY, c.rN)}</div>`}</div>`).join('')}</div>
+  h += `<div class="card"><h3>Nächste 24 Stunden</h3><div class="strip">${next.map((c, i) => `<div class="h${i === 0 ? ' now' : ''}"><small>${i === 0 ? 'Jetzt' : hourOf(c.ms) + ' Uhr'}</small>${icon(i === 0 ? kind : kindSat(c, isDay(c.ms)), 34)}<b>${de(i === 0 ? temp : c.t)}°</b>${i === 0 && S.nc ? `<div class="p${S.nc.rain ? '' : ' lo'}">${S.nc.rain ? (S.nc.cur.mmh < .2 ? 'Niesel' : 'Regen') : 'trocken'}</div><div class="pq">Radar</div>` : `<div class="p${c.pop < .15 ? ' lo' : ''}">${nn(c.pop) ? de(c.pop * 100) + '%' : '–'}</div><div class="pq">${c.radar ? 'Radar' : qn(c.rY, c.rN)}</div>`}</div>`).join('')}</div>
     <div class="src">Prozent = Regenwahrscheinlichkeit (Anteil der Modelle mit Regen, gewichtet) · nächste 2 Std. aus dem DWD-Radar</div></div>`;
   const n24 = next.slice(0, 24); if (n24.length) {
     const sp = Math.max(...n24.map(c => c.spread)), unsure = n24.filter(c => c.pop > .3 && c.pop < .7).length;
@@ -1475,11 +1485,11 @@ function render3() {
   let ds = S.days.slice(0, 4); if (ds[0] && ds[0].hrs.length < 6) ds = ds.slice(1); ds = ds.slice(0, 3);
   const allT = ds.flatMap(d => d.all.flatMap(c => [c.tmin, c.tmax])).filter(nn);
   const lo = Math.floor(Math.min(...allT) - 1), hi = Math.ceil(Math.max(...allT) + 1);
-  let h = errBox() + `<div class="row" style="justify-content:space-between;margin-top:8px"><h2 style="margin:0">3 Tage, stündlich</h2><button class="chip" data-act="models" aria-pressed="${S.showModels}">Einzelmodelle</button></div>${segNote()}`;
+  let h = errBox() + `<div class="row" style="justify-content:space-between;margin-top:8px"><h2 style="margin:0">3 Tage, stündlich</h2><button class="chip" data-act="models" aria-pressed="${S.showModels}">Einzelmodelle</button></div><div id="alert3">${alertHtml(true)}</div>${segNote()}`;
   for (const d of ds) {
     const used = new Set(d.hrs.flatMap(c => c.ids));
-    h += `<div class="dcard"><div class="dhead">${icon(d.kind, 46)}<div><h3 style="margin:0">${relDay(d.ms)}, ${dmS(d.ms)}</h3><div class="mut" style="font-size:14px">${KTXT[d.kind]}</div></div><div class="t">${de(d.tmax)}° <small class="mut">/ ${de(d.tmin)}°</small></div></div>
-      <div class="dsum"><span>Regen <b>${d.pop != null ? de(d.pop * 100) + ' %' : '–'}</b>${d.popN ? ` <small>(${qn(d.popY, d.popN, true)})</small>` : ''}</span><span>Menge <b>${de(d.prSum, 1)} mm</b></span><span>Böen bis <b>${de(d.gust)} km/h</b></span>${confB(d.conf)}</div>
+    h += `<div class="dcard" data-card="${d.dk}"><div class="dhead">${icon(d.kind, 46)}<div><h3 style="margin:0">${relDay(d.ms)}, ${dmS(d.ms)}</h3><div class="mut" style="font-size:14px">${KTXT[d.kind]}</div></div><div class="t">${de(d.tmax)}° <small class="mut">/ ${de(d.tmin)}°</small></div></div>
+      <div class="dsum"><span>${d.dk === dayKey(Date.now()) ? 'Regen bis Mitternacht' : 'Regen am Tag'} <b>${d.pop != null ? de(d.pop * 100) + ' %' : '–'}</b>${d.popN ? ` <small>(${qn(d.popY, d.popN, true)})</small>` : ''}</span><span>Menge <b>${de(d.prSum, 1)} mm</b></span><span>Böen bis <b>${de(d.gust)} km/h</b></span>${confB(d.conf)}</div>
       ${(() => { const m = d.dk === dayKey(Date.now()) ? measDay(d.dk) : null; return m && (nn(m.sunH) || nn(m.mm)) ? m.sat && nn(m.sunH) ? `<div class="src">Heute bisher: ${ICS} <b>${de(m.sunH, 1)} Std. Sonne</b> laut Satellit an deinem Ort (Stand ${hm(S.sat.last)} Uhr)${nn(m.stH) || nn(m.mm) ? `<br>Gemessen (${esc(sunStTxt())}): ${nn(m.stH) ? `${ICS} ${de(m.stH, 1)} Std.` : ''}${nn(m.mm) ? `${nn(m.stH) ? ' · ' : ''}${ICR} ${de(m.mm, 1)} mm` : ''}` : ''}</div>` : `<div class="src">Heute bisher gemessen (${esc(sunStTxt())}): ${nn(m.sunH) ? `${ICS} ${de(m.sunH, 1)} Std. Sonne` : ''}${nn(m.mm) ? ` · ${ICR} ${de(m.mm, 1)} mm` : ''}</div>` : ''; })()}
       ${segHtml(segsDet(d.dk), d.dk)}
       ${dayChart(d, lo, hi)}
@@ -1643,7 +1653,7 @@ $('#q').addEventListener('input', e => {
 document.addEventListener('click', e => {
   const t = e.target.closest('button, [data-v]'); if (!t) { if (e.target.id === 'sheet') closeSheet(); return; }
   if (t.dataset.v) { location.hash = t.dataset.v; return; }
-  if (t.dataset.day) { const dk = t.dataset.day; location.hash = '14tage'; setTimeout(() => { const d = document.querySelector(`#v-14tage details[data-dk="${dk}"]`); if (d) { d.open = true; d.scrollIntoView({block: 'start'}); scrollBy(0, -70); } }, 60); return; }
+  if (t.dataset.day) { const dk = t.dataset.day, k3 = view() === '3tage' && document.querySelector(`#v-3tage [data-card="${dk}"]`); if (k3) { k3.scrollIntoView({block: 'start'}); scrollBy(0, -70); return; } location.hash = '14tage'; setTimeout(() => { const d = document.querySelector(`#v-14tage details[data-dk="${dk}"]`); if (d) { d.open = true; d.scrollIntoView({block: 'start'}); scrollBy(0, -70); } }, 60); return; }
   if (t.dataset.res != null) { const r = qRes[+t.dataset.res]; setLoc({name: r.name, lat: r.latitude, lon: r.longitude}); return; }
   if (t.dataset.fav != null) { setLoc(S.favs[+t.dataset.fav]); return; }
   if (t.dataset.del != null) { S.favs.splice(+t.dataset.del, 1); ls('wx.favs', S.favs); renderFavs(); return; }
@@ -1685,7 +1695,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-27-8';
+const APP_V = '2026-12-27-9';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
