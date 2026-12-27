@@ -1004,13 +1004,17 @@ function photoScore(dk, i) {
   return {dk, i, src, sunH, lightH, frac, rain, score, rank, best, conf, rating, chance: ch, cal: bl.every(b => b.cal), kind: best?.kind};
 }
 const RATE = [['kaum Sonne', 'b-mut'], ['mäßig', 'b-warn'], ['gut', 'b-ok'], ['sehr gut', 'b-ok']];
+// Ungeeichte Tage (ab Tag 4) bekommen kein „gut“: 5 Tage vorher trafen Ansagen um 70 % nur in 32 %, um 90 % nur in 54 % der Fälle zu (Blindtest 27.12.2026, 9 Modelle)
+const offen = x => !!S.cal && !x.cal;
+const rate = x => offen(x) && x.rating >= 1 ? [x.rating >= 2 ? 'möglich' : 'unsicher', 'b-warn'] : RATE[x.rating];
 function shootAlert() {
   const days = dayList14(); if (!days.length) return null;
   const today = dayKey(Date.now()), wd = dk => { const [y, m, d] = dk.split('-').map(Number); return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7; };
   const sc = days.map((dk, i) => photoScore(dk, i)).filter(Boolean);
   const endThis = (() => { const [y, m, d] = today.split('-').map(Number); const t = Date.UTC(y, m - 1, d) + (6 - wd(today)) * 864e5; return new Date(t).toISOString().slice(0, 10); })();
   const endNext = (() => { const [y, m, d] = endThis.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d) + 7 * 864e5).toISOString().slice(0, 10); })();
-  const pick = arr => arr.slice().sort((a, b) => b.rank - a.rank).slice(0, 2).filter((x, k) => k === 0 || x.rating >= 1);
+  // erst Tage mit Aussicht auf Sonne; nur wenn es keinen gibt, der am wenigsten schlechte
+  const pick = arr => { const o = arr.slice().sort((a, b) => b.rank - a.rank), g = o.filter(x => x.rating >= 1).slice(0, 2); return g.length ? g : o.slice(0, 1); };
   return {thisW: pick(sc.filter(x => x.dk <= endThis)), nextW: pick(sc.filter(x => x.dk > endThis && x.dk <= endNext)), all: sc};
 }
 function alertHtml(compact) {
@@ -1019,15 +1023,15 @@ function alertHtml(compact) {
     const ms = Date.UTC(...x.dk.split('-').map((v, k) => k === 1 ? v - 1 : +v)) + 12 * HOUR;
     const rng = x.best ? fotoRange(x.best.a, x.best.a + 3, x.dk) : '';
     return `<button class="ai" data-day="${x.dk}"><span class="ad"><b>${relDayS(x.dk)}</b><small>${dmS(ms)}</small></span>${icon(x.kind || 'cloudy', 34)}
-      <span class="am"><span class="badge ${RATE[x.rating][1]}">${RATE[x.rating][0]}</span>${x.rating >= 1 && rng ? ` <b>${rng}</b>` : ''}<br>
+      <span class="am"><span class="badge ${rate(x)[1]}">${rate(x)[0]}</span>${x.rating >= 1 && rng ? ` <b>${rng}</b>` : ''}<br>
       <small>☀ ca. ${de(x.sunH, 1)} Std. von ${de(x.lightH)} Std. Fotolicht${nn(x.chance) ? ` · Chance <b>${de(x.chance * 100)} %</b>` : ''} · Regen ${de(x.rain * 100)} %${x.i >= 7 ? ' · Tendenz' : S.cal && !x.cal ? ' · noch ungeeicht' : x.conf != null ? ' · Sicherheit ' + CONF[x.conf][0] : ''}${x.best && x.best.sN && rng ? `<br>${x.best.sN > 12 ? 'Läufe' : 'Quellen'}: ${ICS} ${qn(x.best.sY, x.best.sN)} · ${ICR} ${qn(x.best.rY, x.best.rN)}` : ''}</small></span></button>`;
   };
-  const sec = (t, arr) => `<div class="aw"><div class="at">${t}</div>${arr.length ? (arr[0].rating === 0 ? `<div class="mut" style="font-size:13px;margin:2px 0 4px">Kein guter Sonnentag in Sicht – am ehesten:</div>` : '') + arr.map(item).join('') : '<div class="mut" style="font-size:13px">Keine Daten</div>'}</div>`;
+  const sec = (t, arr) => `<div class="aw"><div class="at">${t}</div>${arr.length ? (arr.some(x => x.rating >= 2 && !offen(x)) ? '' : `<div class="mut" style="font-size:13px;margin:2px 0 4px">${arr[0].rating === 0 ? 'Kein guter Sonnentag in Sicht' : 'Noch kein sicherer Sonnentag'} – am ehesten:</div>`) + arr.map(item).join('') : '<div class="mut" style="font-size:13px">Keine Daten</div>'}</div>`;
   const top = A.all.filter(x => x.i < 7).sort((a, b) => b.rank - a.rank)[0];
-  const head = top && top.rating >= 2 ? `Top-Tag: ${relDayS(top.dk)}${top.best ? ', ' + fotoRange(top.best.a, top.best.a + 3, top.dk) : ''}` : 'Beste Sonnentage';
+  const head = top && top.rating >= 2 && !offen(top) ? `Top-Tag: ${relDayS(top.dk)}${top.best ? ', ' + fotoRange(top.best.a, top.best.a + 3, top.dk) : ''}` : 'Beste Sonnentage';
   return `<div class="alertc"><div class="row" style="justify-content:space-between;align-items:flex-start"><h3 style="margin:0">📸 Shooting-Alert</h3><span class="mut" style="font-size:12px">${esc(head)}</span></div>
     ${sec('Diese Woche', A.thisW)}${sec('Nächste Woche', A.nextW)}
-    ${compact ? `<div class="src">Nur Stunden mit Fotolicht: Sonne mind. ${FOTO_EL}° hoch${fotoToday()}.</div>` : `<div class="src">Bewertung: Anteil der Fotolicht-Stunden mit Sonne, abgezogen das Regenrisiko.${S.cal ? ' „Chance“ (Tag 1–3) = mindestens die halbe Zeit Sonne im genannten Fenster; die Note richtet sich danach.' : ''} Fotolicht = Sonne mind. ${FOTO_EL}° über dem Horizont${fotoToday()}; davor und danach ist es für Außenaufnahmen meist zu dunkel. Zeit = sonnigster 3-Stunden-Block. Tag antippen für Details.${S.cal ? ' „Noch ungeeicht“: Ab Tag 4 fehlt der Abgleich mit Messungen, dort rechnen die Modelle vermutlich etwas zu sonnig.' : ''}</div>`}</div>`;
+    ${compact ? `<div class="src">Nur Stunden mit Fotolicht: Sonne mind. ${FOTO_EL}° hoch${fotoToday()}.</div>` : `<div class="src">Bewertung: Anteil der Fotolicht-Stunden mit Sonne, abgezogen das Regenrisiko.${S.cal ? ' „Chance“ (Tag 1–3) = mindestens die halbe Zeit Sonne im genannten Fenster; die Note richtet sich danach.' : ''} Fotolicht = Sonne mind. ${FOTO_EL}° über dem Horizont${fotoToday()}; davor und danach ist es für Außenaufnahmen meist zu dunkel. Zeit = sonnigster 3-Stunden-Block. Tag antippen für Details.${S.cal ? ' „Möglich“ und „unsicher“: Ab Tag 4 fehlt der Abgleich mit Messungen, dort rechnen die Modelle vermutlich etwas zu sonnig.' : ''}</div>`}</div>`;
 }
 function relDayS(dk) { const t = dayKey(Date.now()); if (dk === t) return 'Heute'; if (dk === dayKey(Date.now() + 864e5)) return 'Morgen'; const [y, m, d] = dk.split('-').map(Number); return ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]; }
 function fotoToday() { const ev = sunDay(dayKey(Date.now())); return ev.gUp && ev.gDown ? ` (heute ${hm(ev.gUp)}–${hm(ev.gDown)} Uhr)` : ''; }
@@ -1695,7 +1699,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-27-9';
+const APP_V = '2026-12-27-10';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
