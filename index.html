@@ -1400,6 +1400,9 @@ function renderNow() {
     if (cm && (cur.precipitation_60 > 0 || S.nc?.rain)) kind = cm;
   }
   if (S.nc?.rain && !['rain', 'drizzle', 'snow', 'sleet', 'thunder'].includes(kind)) kind = S.nc.cur.mmh < .5 ? 'drizzle' : 'rain';
+  // Umgekehrt genauso (Regel 14, Fehler gefunden 27.12.2026): Regen an der Station, aber Radar am Ort trocken → kein Regensymbol, sondern Bewölkung
+  const stRain = !!S.nc && !S.nc.rain && ['rain', 'drizzle', 'snow', 'sleet', 'showers'].includes(kind);
+  if (stRain) { const cc = cur?.cloud_cover ?? c0?.cc ?? 100; kind = cc < 30 ? (day ? 'clear' : 'clear-n') : cc < 65 ? (day ? 'partly' : 'partly-n') : cc < 88 ? 'cloudy' : 'overcast'; }
   // Sonne oder Wolken: Satellit direkt am Ort schlägt die entfernte Station (letzte 30 Min.); ob es regnet, entscheidet weiter das Radar
   const sN = satNow(); if (sN && nn(sN.m30) && (S.nc ? !S.nc.rain : !['rain', 'drizzle', 'snow', 'sleet', 'thunder'].includes(kind))) { if (sN.m30 >= 20) kind = 'clear'; else if (sN.m30 >= 7) kind = 'partly'; else if (['clear', 'partly'].includes(kind)) kind = 'cloudy'; }
   const hk = ['rain', 'drizzle', 'showers'].includes(kind) ? 'k-rain' : kind === 'thunder' ? 'k-thunder' : ['snow', 'sleet'].includes(kind) ? 'k-snow' : kind === 'fog' ? 'k-fog' : !day ? 'k-night' : ['cloudy', 'overcast'].includes(kind) ? 'k-cloud' : '';
@@ -1410,7 +1413,7 @@ function renderNow() {
   const sst = cur?.sunStation, md = measDay(dayKey(Date.now()));
   const sunSt = cur && nn(cur.sunshine_60) && (isDay(Date.now()) || cur.sunshine_60 > 0) ? `<br>${ICS} Sonne letzte Stunde ${de(cur.sunshine_60)} min${md && nn(md.sunH) ? ` · heute bisher ${de(md.sunH, 1)} Std.` : ''}${sst && sst.id !== st?.id ? ` (Station ${esc(titleCase(sst.station_name))}, ${de(sst.distance / 1000)} km)` : ''}` : '';
   const sunTxt = md?.sat && nn(md.sunH) && (sN || md.sunH > 0) ? `<br>${ICS} Sonne an deinem Ort laut Satellit: ${sN && nn(sN.m60) ? `letzte Stunde ${de(sN.m60)} min · ` : ''}heute${sN ? ' bisher' : ''} ${de(md.sunH, 1)} Std.${sN ? ` (Stand ${hm(sN.last)} Uhr)` : ''}${nn(md.stH) ? `<br>Zum Vergleich gemessen: ${de(md.stH, 1)} Std. (${esc(sunStTxt())})` : ''}` : sunSt;
-  const hsrc = cur ? `Gemessen ${hm(Date.parse(cur.timestamp))} Uhr · DWD-Station ${esc(titleCase(st?.station_name || ''))}${st ? ` (${de(st.distance / 1000)} km entfernt)` : ''}${S.nc?.rain ? `${cur.condition === 'dry' ? ', dort trocken' : ''}<br>${ICR} Regen: DWD-Radar direkt an deinem Ort, ${hm(S.nc.srcT)} Uhr` : ''}${sunTxt}` : `Berechnet aus ${c0.n} Quellen (keine Messstation erreichbar)`;
+  const hsrc = cur ? `Gemessen ${hm(Date.parse(cur.timestamp))} Uhr · DWD-Station ${esc(titleCase(st?.station_name || ''))}${st ? ` (${de(st.distance / 1000)} km entfernt)` : ''}${S.nc?.rain ? `${cur.condition === 'dry' ? ', dort trocken' : ''}<br>${ICR} Regen: DWD-Radar direkt an deinem Ort, ${hm(S.nc.srcT)} Uhr` : stRain && cur.precipitation_60 > 0 ? `<br>${ICR} Dort fielen zuletzt ${de(cur.precipitation_60, 1)} mm, an deinem Ort laut Radar gerade trocken` : ''}${sunTxt}` : `Berechnet aus ${c0.n} Quellen (keine Messstation erreichbar)`;
   let h = errBox();
   h += `<div class="hero ${hk}"><div class="hi">${icon(kind, 132)}</div>
     <div class="tmp">${de(temp)}°</div><div class="cond">${KTXT[kind] || ''}</div>
@@ -1662,7 +1665,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-27-5';
+const APP_V = '2026-12-27-6';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
