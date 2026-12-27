@@ -831,6 +831,14 @@ function processSat(d) {
   return {hrs, raw, last, step, m60: sum(60), m30: sum(30)};
 }
 // Satellit gilt als „jetzt“, wenn er höchstens 75 Min. alt ist und die Sonne dabei hoch genug stand (wie im Test: über 1°)
+// Sonnenanteil „gerade“ (0–1). Stabil: Mittel der letzten 30 Min. Wechselhaft (die drei letzten 10-Minuten-Werte liegen um mind. die Hälfte auseinander): neuester Satellitenwert und Wolkenmessung der Station je zur Hälfte.
+// Anlass: Foto Alexander 27.12.2026, 10 Uhr, Düsseldorf – überwiegend Wolken, App zeigte „Heiter“, weil 09:20–09:30 Uhr noch Sonne war.
+// Prüfung (pruefung-jetzt.html, 6 Orte, 1.10.–26.12.2026, 3893 Fälle): Symbol richtig Dez. 81,7 → 83,5 %, Okt./Nov. 77,0 → 78,8 %; bei wechselhaftem Himmel 31 → 47 % bzw. 32 → 43 %.
+function sunGerade(raw, cc) {
+  const f = raw.slice(-3).reverse().map(x => clamp(x[1] / 600, 0, 1)); if (f.length < 3) return null;
+  if (Math.max(...f) - Math.min(...f) < .5) return (f[0] + f[1] + f[2]) / 3;
+  return nn(cc) ? (f[0] + 1 - cc / 100) / 2 : (f[0] + f[1]) / 2;
+}
 function satNow() { const s = S.sat; return s && Date.now() - s.last <= 75 * 60e3 && sunPos(s.last - 900e3).el > 1 && isDay(Date.now()) ? s : null; }
 function satDay(dk, a = 0, b = 24) { const s = S.sat; if (!s) return null; let m = 0, n = 0; for (const [ms, v] of s.raw) { const H0 = hourOf(ms - s.step); if (H0 < a || H0 >= b || dayKey(ms - s.step) !== dk || sunPos(ms - s.step / 2).el <= 1) continue; m += v / 60; n++; } return n ? m / 60 : null; }
 // Eichung aus lernen/werte.json: gilt im Umkreis der Lernstationen und höchstens 45 Tage
@@ -1450,8 +1458,8 @@ function renderNow() {
   // Umgekehrt genauso (Regel 14, Fehler gefunden 27.12.2026): Regen an der Station, aber Radar am Ort trocken → kein Regensymbol, sondern Bewölkung
   const stRain = !!S.nc && !S.nc.rain && ['rain', 'drizzle', 'snow', 'sleet', 'showers'].includes(kind);
   if (stRain) { const cc = cur?.cloud_cover ?? c0?.cc ?? 100; kind = cc < 30 ? (day ? 'clear' : 'clear-n') : cc < 65 ? (day ? 'partly' : 'partly-n') : cc < 88 ? 'cloudy' : 'overcast'; }
-  // Sonne oder Wolken: Satellit direkt am Ort schlägt die entfernte Station (letzte 30 Min.); ob es regnet, entscheidet weiter das Radar
-  const sN = satNow(); if (sN && nn(sN.m30) && (S.nc ? !S.nc.rain : !['rain', 'drizzle', 'snow', 'sleet', 'thunder'].includes(kind))) { if (sN.m30 >= 20) kind = 'clear'; else if (sN.m30 >= 7) kind = 'partly'; else if (['clear', 'partly'].includes(kind)) kind = 'cloudy'; }
+  // Sonne oder Wolken: Satellit am Ort, bei wechselhaftem Himmel zusammen mit der frischen Wolkenmessung der Station (sunGerade); ob es regnet, entscheidet weiter das Radar
+  const sN = satNow(), ccF = cur && nn(cur.cloud_cover) && Date.now() - Date.parse(cur.timestamp) <= 60 * 60e3 ? cur.cloud_cover : null, sg = sN && sN.step === 600e3 ? sunGerade(sN.raw, ccF) : sN && nn(sN.m30) ? sN.m30 / 30 : null; if (nn(sg) && (S.nc ? !S.nc.rain : !['rain', 'drizzle', 'snow', 'sleet', 'thunder'].includes(kind))) { if (sg >= .65) kind = 'clear'; else if (sg >= .2) kind = 'partly'; else if (['clear', 'partly'].includes(kind)) kind = 'cloudy'; }
   const hk = ['rain', 'drizzle', 'showers'].includes(kind) ? 'k-rain' : kind === 'thunder' ? 'k-thunder' : ['snow', 'sleet'].includes(kind) ? 'k-snow' : kind === 'fog' ? 'k-fog' : !day ? 'k-night' : ['cloudy', 'overcast'].includes(kind) ? 'k-cloud' : '';
   const temp = cur?.temperature ?? c0?.t, d0 = S.days[0];
   const wind = cur ? cur.wind_speed_10 ?? cur.wind_speed_30 : c0?.ws, gust = cur ? cur.wind_gust_speed_10 ?? cur.wind_gust_speed_60 : c0?.gust;
@@ -1712,7 +1720,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-27-12';
+const APP_V = '2026-12-27-13';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
