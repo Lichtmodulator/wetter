@@ -1,0 +1,29 @@
+<!DOCTYPE html><html lang="de"><meta charset="utf-8"><meta name="robots" content="noindex"><title>Prüfung Jetzt-Symbol</title>
+<body style="font:13px sans-serif"><h1>Prüfung Jetzt-Symbol (Sonne oder Wolken gerade)</h1><pre id="o" style="white-space:pre-wrap">läuft …</pre>
+<script type="module">
+// Anlass: Foto Alexander 27.12.2026, ca. 10 Uhr, Düsseldorf: überwiegend Wolken, die App zeigte „Heiter“ (Satellit: Mittel der letzten 30 Min.).
+// Lage wie in der App um H:10 Uhr: Satellit bis H-10 Min. (ca. 20 Min. Verzug), Wolkenmessung der nächsten Station von H Uhr. Vergleich: Sonne laut Satellit am Ort von H bis H+20 Min.
+import {elev} from './lernen/kern.js';
+const o = document.getElementById('o'), M = 60e3, H = 3600e3, D = 864e5, nn = v => v !== null && v !== undefined && Number.isFinite(v), iso = t => new Date(t).toISOString().slice(0, 10), warte = ms => new Promise(r => setTimeout(r, ms));
+const ORTE = [['Düsseldorf', 51.2277, 6.7735], ['Köln', 50.9375, 6.9603], ['Essen', 51.4556, 7.0116], ['Bonn', 50.7374, 7.0982], ['Dortmund', 51.5136, 7.4653], ['Aachen', 50.7753, 6.0839]], VON = Date.parse('2026-10-01T00:00Z'), BIS = Date.parse('2026-12-26T00:00Z'), T0 = Date.parse('2026-12-01T00:00Z');
+async function J(u) { for (let k = 0; ; k++) { try { const r = await fetch(u); if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 160)); return await r.json(); } catch (e) { if (k >= 4) throw e; await warte(4000 * (k + 1)); } } }
+function solve(A, b) { const n = b.length; for (let i = 0; i < n; i++) { let p = i; for (let r = i + 1; r < n; r++) if (Math.abs(A[r][i]) > Math.abs(A[p][i])) p = r; [A[i], A[p]] = [A[p], A[i]]; [b[i], b[p]] = [b[p], b[i]]; for (let r = i + 1; r < n; r++) { const f = A[r][i] / A[i][i]; for (let c = i; c < n; c++) A[r][c] -= f * A[i][c]; b[r] -= f * b[i]; } } const x = Array(n).fill(0); for (let i = n - 1; i >= 0; i--) { let s = b[i]; for (let c = i + 1; c < n; c++) s -= A[i][c] * x[c]; x[i] = s / A[i][i]; } return x; }
+const ols = (X, Y) => { const n = X[0].length, A = Array.from({length: n}, (_, i) => Array.from({length: n}, (_, j) => X.reduce((s, x) => s + x[i] * x[j], 0) + (i === j && i ? .5 : 0))); return solve(A, Array.from({length: n}, (_, i) => X.reduce((s, x, r) => s + x[i] * Y[r], 0))); };
+const kl = v => v >= .65 ? 2 : v >= .2 ? 1 : 0, pct = (a, b) => b ? Math.round(a / b * 1000) / 10 : null, r3 = v => +v.toFixed(3);
+try {
+  const F = [], info = {};
+  for (const [name, la, lo] of ORTE) {
+    const S = new Map(); for (let a = VON; a <= BIS; a += 30 * D) { const j = await J(`https://satellite-api.open-meteo.com/v1/archive?latitude=${la}&longitude=${lo}&hourly=sunshine_duration&models=satellite_radiation_seamless&temporal_resolution=native&start_date=${iso(a)}&end_date=${iso(Math.min(BIS, a + 29 * D))}&timeformat=unixtime`); j.hourly.time.forEach((t, i) => { if (nn(j.hourly.sunshine_duration[i])) S.set(t * 1000, Math.min(1, j.hourly.sunshine_duration[i] / 600)); }); await warte(800); }
+    const w = await J(`https://api.brightsky.dev/weather?lat=${la}&lon=${lo}&date=${iso(VON)}T00:00Z&last_date=${iso(BIS)}T23:00Z`), ty = Object.fromEntries(w.sources.map(q => [q.id, q])); let n = 0; const di = {};
+    for (const z of w.weather) { const q = ty[z.fallback_source_ids?.cloud_cover ?? z.source_id], t = Date.parse(z.timestamp); if (!nn(z.cloud_cover) || !q || q.observation_type === 'forecast' || elev(t + 10 * M, la, lo) < 5 || elev(t - 35 * M, la, lo) < 1) continue;
+      const f = [S.get(t - 10 * M), S.get(t - 20 * M), S.get(t - 30 * M)], y = [S.get(t + 10 * M), S.get(t + 20 * M)]; if (![...f, ...y].every(nn)) continue; n++; di[q.station_name] = Math.round(q.distance / 1000); F.push({name, t, f, cc: z.cloud_cover / 100, y: (y[0] + y[1]) / 2, el: elev(t, la, lo)}); }
+    info[name] = {faelle: n, stationen_km: di}; o.textContent = `geladen: ${name} (${n} Fälle)`;
+  }
+  const L = F.filter(x => x.t < T0), P = F.filter(x => x.t >= T0), Y = L.map(x => x.y);
+  const x1 = x => [1, ...x.f], x2 = x => [1, ...x.f, 1 - x.cc], x3 = x => [1, x.f[0], 1 - x.cc], b1 = ols(L.map(x1), Y), b2 = ols(L.map(x2), Y), b3 = ols(L.map(x3), Y), dot = (b, v) => b.reduce((s, q, i) => s + q * v[i], 0);
+  const V = {jetzige_regel_30min: x => (x.f[0] + x.f[1] + x.f[2]) / 3, satellit_20min: x => (x.f[0] + x.f[1]) / 2, satellit_10min: x => x.f[0], nur_station: x => 1 - x.cc, gelernt_satellit: x => dot(b1, x1(x)), gelernt_satellit_und_station: x => dot(b2, x2(x)), gelernt_10min_und_station: x => dot(b3, x3(x)), mittel_10min_und_station: x => (x.f[0] + 1 - x.cc) / 2};
+  const test = A => Object.fromEntries(Object.entries(V).map(([k, v]) => { let ok = 0, ae = 0, zs = 0, ns = 0, zg = 0, ng = 0, gr = 0; for (const x of A) { const g = v(x), a = k === 'jetzige_regel_30min' ? (g * 30 >= 20 ? 2 : g * 30 >= 7 ? 1 : 0) : kl(g), b = kl(x.y); ok += a === b; ae += Math.abs(g - x.y); if (a > 0) { ns++; zs += b === 0; } else { ng++; zg += b > 0; } gr += Math.abs(a - b) === 2; } return [k, {richtig: pct(ok, A.length), fehler_min_je_20: r3(ae / A.length * 20), zeigt_sonne_aber_grau: `${zs}/${ns} = ${pct(zs, ns)} %`, zeigt_grau_aber_sonne: `${zg}/${ng} = ${pct(zg, ng)} %`, voellig_falsch: pct(gr, A.length)}]; }));
+  const wechsel = P.filter(x => Math.max(...x.f) - Math.min(...x.f) >= .5);
+  o.textContent = JSON.stringify({FERTIG: true, info, gelernt_an: L.length, geprueft_an: P.length, koeff: {satellit: b1.map(r3), satellit_station: b2.map(r3), zehn_station: b3.map(r3)}, TEST_Dezember: test(P), TEST_nur_wechselhaft: {n: wechsel.length, ...test(wechsel)}, TEST_Sonne_unter_12_Grad: {n: P.filter(x => x.el < 12).length, ...test(P.filter(x => x.el < 12))}}, null, 1);
+} catch (e) { o.textContent = 'FEHLER ' + e.message + ' ' + e.stack; }
+</script></body></html>
