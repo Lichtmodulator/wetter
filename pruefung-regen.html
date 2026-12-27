@@ -1,0 +1,41 @@
+<!DOCTYPE html><html lang="de"><meta charset="utf-8"><meta name="robots" content="noindex"><title>Prüfung Regenschwelle</title>
+<body style="font:13px sans-serif"><h1>Prüfung Regenschwelle (0,1 / 0,2 / 0,5 / 1 mm je Tageszeit)</h1><pre id="o" style="white-space:pre-wrap">läuft …</pre>
+<script type="module">
+// Frage Alexander 27.12.2026: Verfälscht ein einzelner Tropfen (ab 0,2 mm) die Vorhersage? Vorhersage 1 Tag vorher (9 Modelle, gleich gewichtet) gegen DWD-Messung, nur Stunden mit Tageslicht.
+import {IDS, elev} from './lernen/kern.js';
+const o = document.getElementById('o'), H = 3600e3, BS = 'https://api.brightsky.dev', nn = v => v !== null && v !== undefined && Number.isFinite(v);
+const VON = '2026-07-01', BIS = '2026-12-26', TS = [.1, .2, .5, 1], KL = [0, .1, .2, .5, 1, 2, 999];
+const warte = ms => new Promise(r => setTimeout(r, ms));
+async function J(u) { for (let k = 0; ; k++) { try { const r = await fetch(u); if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 160)); return await r.json(); } catch (e) { if (k >= 4) throw e; await warte(4000 * (k + 1)); } } }
+const hB = new Intl.DateTimeFormat('en-GB', {timeZone: 'Europe/Berlin', hour: '2-digit', hourCycle: 'h23'});
+const pct = (a, b) => b ? Math.round(a / b * 100) : null, avg = a => a.length ? a.reduce((p, q) => p + q, 0) / a.length : null, r2 = (v, n = 2) => nn(v) ? +v.toFixed(n) : null;
+try {
+  const w = await (await fetch('./lernen/werte.json')).json(), s = await J(`${BS}/sources?lat=${w.region.lat}&lon=${w.region.lon}&max_dist=160000`), st = [];
+  for (const q of s.sources) if (q.observation_type === 'current' && q.dwd_station_id && w.stationen.includes(q.station_name.toUpperCase()) && !st.some(x => x.id === q.dwd_station_id)) st.push({id: q.dwd_station_id, name: q.station_name, lat: q.lat, lon: q.lon});
+  const B = [];
+  for (const x of st) {
+    const ob = await J(`${BS}/weather?dwd_station_id=${x.id}&date=${VON}T00:00Z&last_date=${BIS}T23:00Z`), ty = Object.fromEntries(ob.sources.map(q => [q.id, q.observation_type])), O = new Map();
+    for (const z of ob.weather) { const ok = k => ty[z.fallback_source_ids?.[k] ?? z.source_id] !== 'forecast'; O.set(Date.parse(z.timestamp) / H, {pr: nn(z.precipitation) && ok('precipitation') ? z.precipitation : null, su: nn(z.sunshine) && ok('sunshine') ? z.sunshine / 60 : null}); }
+    const f = await J(`https://previous-runs-api.open-meteo.com/v1/forecast?latitude=${x.lat}&longitude=${x.lon}&hourly=precipitation_previous_day1&models=${IDS.join(',')}&start_date=${VON}&end_date=${BIS}&timeformat=unixtime`);
+    const F = IDS.map(m => f.hourly['precipitation_previous_day1_' + m]), G = new Map();
+    f.hourly.time.forEach((t, k) => { const h = t / 3600, mid = (h - .5) * H, sh = +hB.format(new Date((h - 1) * H)), sg = sh >= 6 && sh < 12 ? 0 : sh >= 12 && sh < 17 ? 1 : -1; if (sg < 0 || elev(mid, x.lat, x.lon) <= 1) return; const key = Math.floor((h - 1) / 24) + '|' + sg; (G.get(key) || G.set(key, []).get(key)).push({k, o: O.get(h)}); });
+    let n = 0;
+    for (const [key, hs] of G) { if (hs.length < 2 || hs.some(q => !q.o || q.o.pr === null || q.o.su === null)) continue;
+      const m = F.map(a => { if (!a) return null; const v = hs.map(q => a[q.k]); return v.every(nn) ? v.reduce((p, q) => p + q, 0) : null; }).filter(nn); if (m.length < 6) continue; n++;
+      B.push({d: +key.split('|')[0], m, mm: hs.reduce((p, q) => p + q.o.pr, 0), rh: hs.filter(q => q.o.pr >= .1).length, nh: hs.length, sun: avg(hs.map(q => q.o.su))}); }
+    o.textContent = `geladen: ${x.name} (${n} Tageszeiten)`; await warte(1500);
+  }
+  const kl = v => { v = Math.round(v * 100) / 100; for (let i = 0; i < KL.length - 1; i++) if (v >= KL[i] && v < KL[i + 1]) return i; }, nam = i => i ? `${KL[i]}–${KL[i + 1] > 99 ? '…' : KL[i + 1]} mm` : 'unter 0,1 mm';
+  const bes = a => ({n: a.length, gemessen_trocken: pct(a.filter(b => b.mm < .05).length, a.length), gemessen_ab_0_5: pct(a.filter(b => b.mm >= .45).length, a.length), regenstunden: r2(avg(a.map(b => b.rh))), von_stunden: r2(avg(a.map(b => b.nh))), sonne_anteil: pct(avg(a.map(b => b.sun)) || 0, 1), mind_halbe_zeit_sonne: pct(a.filter(b => b.sun >= .5).length, a.length)});
+  const R = {};
+  for (const [nm, A] of [['Jul–Dez', B], ['Nov–Dez', B.filter(b => b.d >= Date.parse('2026-11-01T00:00Z') / 864e5)]]) {
+    const r = R[nm] = {alle: bes(A), nach_MESSUNG: {}, nach_VORHERSAGE_mittel: {}, schwelle: {}};
+    for (let i = 0; i < KL.length - 1; i++) { r.nach_MESSUNG[nam(i)] = bes(A.filter(b => kl(b.mm) === i)); r.nach_VORHERSAGE_mittel[nam(i)] = bes(A.filter(b => kl(avg(b.m)) === i)); }
+    for (const T of TS) { const P = b => b.m.filter(v => v >= T - 1e-9).length / b.m.length, y = b => b.mm >= T - .01 ? 1 : 0, kl0 = avg(A.map(y)), br = avg(A.map(b => (P(b) - y(b)) ** 2)), an = A.filter(b => P(b) >= .5), sy = A.filter(b => P(b) >= .3);
+      const stu = Array.from({length: 5}, (_, i) => { const q = A.filter(b => Math.min(4, Math.floor(P(b) * 5)) === i); return q.length ? `${pct(avg(q.map(P)), 1)}>${pct(avg(q.map(y)), 1)}(${q.length})` : '-'; });
+      const fest = (ev) => { const c = avg(A.map(ev)); return r2(1 - avg(A.map(b => (P(b) - ev(b)) ** 2)) / (c * (1 - c)), 3); };
+      r.schwelle['ab ' + T + ' mm'] = {eigenes_ereignis: {haeufigkeit: pct(kl0, 1), brier: r2(br, 4), guete_gegen_klima: r2(1 - br / (kl0 * (1 - kl0)), 3), erkannt: `${an.filter(y).length}/${A.filter(y).length}`, fehlalarm: `${an.filter(b => !y(b)).length}/${an.length}`, angesagt_gegen_eingetreten: stu.join(' ')}, guete_fuer_2_regenstunden: fest(b => b.rh >= 2 ? 1 : 0), guete_fuer_ab_0_5mm: fest(b => b.mm >= .49 ? 1 : 0), wenn_angesagt_50: bes(an), wenn_symbol_regen_30: bes(sy)}; }
+  }
+  o.textContent = JSON.stringify({FERTIG: true, stationen: st.map(x => x.name), ...R}, null, 1);
+} catch (e) { o.textContent = 'FEHLER ' + e.message + ' ' + e.stack; }
+</script></body></html>
