@@ -1,0 +1,38 @@
+<!DOCTYPE html><html lang="de"><meta charset="utf-8"><meta name="robots" content="noindex"><title>Prüfung Wolkenkarte</title>
+<body style="font:13px sans-serif"><h1>Prüfung: Wie gut trifft eine Wolkensimulation – und machen Wolkendaten unsere Sonnenwerte genauer?</h1><pre id="o" style="white-space:pre-wrap">läuft …</pre>
+<script type="module">
+// Frage Alexander 28.12.2026: Lohnt sich eine Wolkensimulation wie bei WetterOnline? Geprüft wird jede Stunde im Fotolicht (Sonne mind. 6°) an den 7 Lernstationen, Vorhersage 1 und 2 Tage vorher.
+// Wolkenkarte = Bewölkung aus DWD ICON (Lücke = unter 50 % Wolken). Wahrheit = gemessene Sonne: Stunde gilt als sonnig ab 30 Minuten.
+import {IDS, elev, logit} from './lernen/kern.js';
+const o = document.getElementById('o'), H = 3600e3, D = 864e5, BS = 'https://api.brightsky.dev', nn = v => v !== null && v !== undefined && Number.isFinite(v);
+const VON = '2026-08-01', BIS = '2026-12-27', TEST = Date.parse('2026-10-01T00:00Z') / D, LS = [1, 2], V = ['sunshine_duration', 'cloud_cover', 'cloud_cover_low'];
+const warte = ms => new Promise(r => setTimeout(r, ms)), sum = a => a.reduce((p, q) => p + q, 0), avg = a => a.length ? sum(a) / a.length : null, sig = z => 1 / (1 + Math.exp(-z));
+async function J(u) { for (let k = 0; ; k++) { try { const r = await fetch(u); if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 160)); return await r.json(); } catch (e) { if (k >= 6) throw e; o.textContent += ' .'; await warte(6000 * (k + 1)); } } }
+const pc = (a, b) => b ? `${Math.round(a / b * 100)} % (${a}/${b})` : '–', r4 = v => nn(v) ? +v.toFixed(4) : null;
+try {
+  const w = await (await fetch('./lernen/werte.json')).json(), s = await J(`${BS}/sources?lat=${w.region.lat}&lon=${w.region.lon}&max_dist=160000`), st = [];
+  for (const q of s.sources) if (q.observation_type === 'current' && q.dwd_station_id && w.stationen.includes(q.station_name.toUpperCase()) && !st.some(x => x.id === q.dwd_station_id)) st.push({id: q.dwd_station_id, name: q.station_name, lat: q.lat, lon: q.lon});
+  const F = [];
+  for (const x of st) {
+    const ob = await J(`${BS}/weather?dwd_station_id=${x.id}&date=${VON}T00:00Z&last_date=${BIS}T23:00Z`), ty = Object.fromEntries(ob.sources.map(z => [z.id, z.observation_type])), O = new Map();
+    for (const z of ob.weather) if (nn(z.sunshine) && ty[z.fallback_source_ids?.sunshine ?? z.source_id] !== 'forecast') O.set(Date.parse(z.timestamp) / H, z.sunshine / 60);
+    const f = {}; let T; for (const v of V) { const j = (await J(`https://previous-runs-api.open-meteo.com/v1/forecast?latitude=${x.lat}&longitude=${x.lon}&hourly=${LS.map(L => `${v}_previous_day${L}`).join(',')}&models=${IDS.join(',')}&start_date=${VON}&end_date=${BIS}&timeformat=unixtime`)).hourly; T = j.time; f[v] = j; await warte(1500); }
+    let n = 0; const vorh = {}; for (const v of V) vorh[v] = IDS.filter(m => f[v][`${v}_previous_day1_${m}`]?.some(nn)).length;
+    T.forEach((t, k) => { const h = t / 3600, a = (h - 1) * H; if (elev(a + 900e3, x.lat, x.lon) < 6 || elev(a + 2700e3, x.lat, x.lon) < 6 || !O.has(h)) return; const r = {d: Math.floor((h - .5) / 24), y: O.get(h) >= .5 ? 1 : 0, o: O.get(h), L: {}};
+      for (const L of LS) { const g = v => IDS.map(m => f[v][`${v}_previous_day${L}_${m}`]?.[k]), su = g('sunshine_duration').filter(nn), cc = g('cloud_cover').filter(nn), cl = g('cloud_cover_low').filter(nn), ic = g('cloud_cover')[0], is = g('sunshine_duration')[0]; if (su.length < 6 || cc.length < 5 || cl.length < 3 || !nn(ic) || !nn(is)) continue; r.L[L] = {s: avg(su) / 3600, c: avg(cc) / 100, l: avg(cl) / 100, ic: ic / 100, is: is / 3600}; }
+      F.push(r); n++; });
+    o.textContent = `geladen: ${x.name} (${n} Stunden, Modelle mit Daten: ${JSON.stringify(vorh)})`;
+  }
+  const R = {FERTIG: true, stationen: st.map(x => x.name), zeitraum: ['2026-10-01', BIS]}, MOD = {sonne: z => [1, z.s], wolken: z => [1, z.c], tiefe_wolken: z => [1, z.l], sonne_und_wolken: z => [1, z.s, z.c], sonne_wolken_tief: z => [1, z.s, z.c, z.l], sonne_und_tief: z => [1, z.s, z.l], nur_icon_wolken: z => [1, z.ic], nur_icon_sonne: z => [1, z.is]};
+  for (const L of LS) {
+    const A = F.filter(r => r.L[L]), P = Object.fromEntries(Object.keys(MOD).map(k => [k, []])), Y = []; const tage = [...new Set(A.map(r => r.d))].sort((a, b) => a - b); let c = null, last = -99; const roh = [];
+    for (const d of tage) { if (d < TEST) continue; if (d - last >= 7) { const T = A.filter(r => r.d < d && r.d >= d - 60); if (T.length > 500) { c = Object.fromEntries(Object.entries(MOD).map(([k, f]) => [k, logit(T.map(r => f(r.L[L])), T.map(r => r.y))])); last = d; } } if (!c) continue;
+      for (const r of A) if (r.d === d) { Y.push([r.y, d]); roh.push(r); for (const k in MOD) { const x = MOD[k](r.L[L]); P[k].push(sig(x.reduce((p, q, i) => p + q * c[k][i], 0))); } } }
+    const bew = (p, von) => { const I = Y.map((_, i) => i).filter(i => Y[i][1] >= von), an = I.filter(i => p[i] >= .5), no = I.filter(i => p[i] < .5); return {brier: r4(avg(I.map(i => (p[i] - Y[i][0]) ** 2))), treffer: pc(I.filter(i => (p[i] >= .5 ? 1 : 0) === Y[i][0]).length, I.length), sagt_sonne_und_stimmt: pc(an.filter(i => Y[i][0]).length, an.length), sagt_keine_und_stimmt: pc(no.filter(i => !Y[i][0]).length, no.length)}; };
+    const karte = roh.map(r => r.L[L].ic < .5 ? 1 : 0), karte9 = roh.map(r => r.L[L].c < .5 ? 1 : 0), NOV = Date.parse('2026-11-15T00:00Z') / D;
+    const cz = Array.from({length: 5}, (_, i) => { const B = roh.filter(r => Math.min(4, Math.floor(r.L[L].ic * 5)) === i); return `${i * 20}–${i * 20 + 20} % Wolken laut Karte: sonnig in ${pc(B.filter(r => r.y).length, B.length)}`; });
+    R[L + ' Tag(e) vorher'] = {stunden: Y.length, sonnig: pc(Y.filter(y => y[0]).length, Y.length), WOLKENKARTE_ein_modell: bew(karte, 0), WOLKENKARTE_mittel_9_modelle: bew(karte9, 0), wolkenkarte_im_detail: cz, GEEICHT: Object.fromEntries(Object.keys(MOD).map(k => [k, bew(P[k], 0)])), GEEICHT_brier_ab_15_11: Object.fromEntries(Object.keys(MOD).map(k => [k, bew(P[k], NOV).brier]))};
+  }
+  o.textContent = JSON.stringify(R, null, 1);
+} catch (e) { o.textContent = 'FEHLER ' + e.message + ' ' + e.stack; }
+</script></body></html>
