@@ -1,0 +1,63 @@
+<!DOCTYPE html><html lang="de"><meta charset="utf-8"><meta name="robots" content="noindex"><title>Prüfung Wetterkarte</title>
+<body style="font:13px sans-serif"><h1>Prüfung: Trifft eine Wolken-/Sonnenkarte die richtige Stadt?</h1><pre id="o" style="white-space:pre-wrap">läuft …</pre>
+<script type="module">
+// Frage Alexander 28.12.2026: Bringt eine Wetterkarte wie bei WetterOnline etwas für die Planung von Immobilien-Shootings?
+// Verglichen wird, was eine Karte aus einem einzelnen Modell (DWD ICON, feinstes Gitter) zeigen würde, mit dem geeichten Mittel aus 9 Modellen. Wahrheit = gemessene Sonne an DWD-Stationen, nur Fotolicht (Sonne mind. 6°).
+import {IDS, elev, logit} from './lernen/kern.js';
+const o = document.getElementById('o'), H = 3600e3, D = 864e5, BS = 'https://api.brightsky.dev', nn = v => v !== null && v !== undefined && Number.isFinite(v);
+const VON = '2026-08-01', BIS = '2026-12-27', TEST = Date.parse('2026-10-01T00:00Z') / D, LS = [0, 1, 2, 3], MAXST = 14;
+const warte = ms => new Promise(r => setTimeout(r, ms)), sum = a => a.reduce((p, q) => p + q, 0), avg = a => a.length ? sum(a) / a.length : null, sig = z => 1 / (1 + Math.exp(-z));
+async function J(u) { for (let k = 0; ; k++) { try { const r = await fetch(u); if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 160)); return await r.json(); } catch (e) { if (k >= 6) throw e; await warte(6000 * (k + 1)); } } }
+const pc = (a, b) => b ? `${Math.round(a / b * 100)} % (${a}/${b})` : '–', r2 = v => v === null ? null : +v.toFixed(3);
+const km = (a, b) => Math.hypot((a.lat - b.lat) * 111.2, (a.lon - b.lon) * 111.3 * Math.cos(51 * Math.PI / 180));
+try {
+  const s = await J(`${BS}/sources?lat=51.1&lon=7.0&max_dist=140000`), cand = new Map(), st = [];
+  for (const q of s.sources) if (q.observation_type === 'current' && q.dwd_station_id && Date.parse(q.last_record) > Date.now() - 2 * D && !cand.has(q.dwd_station_id)) cand.set(q.dwd_station_id, q);
+  for (const q of [...cand.values()].sort((a, b) => a.distance - b.distance)) {
+    if (st.length >= MAXST) break;
+    let ob; try { ob = await J(`${BS}/weather?dwd_station_id=${q.dwd_station_id}&date=2026-12-20T00:00Z&last_date=2026-12-21T23:00Z`); } catch (e) { continue; }
+    if (ob.weather.filter(w => nn(w.sunshine)).length < 40) continue;
+    const x = {name: q.station_name, lat: q.lat, lon: q.lon, tag: new Map()};
+    ob = await J(`${BS}/weather?dwd_station_id=${q.dwd_station_id}&date=${VON}T00:00Z&last_date=${BIS}T23:00Z`); const ty = Object.fromEntries(ob.sources.map(z => [z.id, z.observation_type])), O = new Map();
+    for (const z of ob.weather) if (nn(z.sunshine) && ty[z.fallback_source_ids?.sunshine ?? z.source_id] !== 'forecast') O.set(Date.parse(z.timestamp) / H, z.sunshine / 60);
+    if (O.size < 2500) continue;
+    const v = L => 'sunshine_duration' + (L ? '_previous_day' + L : ''), f = (await J(`https://previous-runs-api.open-meteo.com/v1/forecast?latitude=${x.lat}&longitude=${x.lon}&hourly=${LS.map(v).join(',')}&models=${IDS.join(',')}&start_date=${VON}&end_date=${BIS}&timeformat=unixtime`)).hourly;
+    f.time.forEach((t, k) => { const h = t / 3600, a = (h - 1) * H; if (elev(a + 900e3, x.lat, x.lon) < 6 || elev(a + 2700e3, x.lat, x.lon) < 6 || !O.has(h)) return; const d = Math.floor((h - .5) / 24), m = {};
+      for (const L of LS) { const w = IDS.map(id => f[v(L) + '_' + id]?.[k]).map(z => nn(z) ? z / 3600 : null), g = w.filter(nn); if (g.length >= 6 && nn(w[0])) m[L] = {icon: w[0], alle: avg(g)}; }
+      (x.tag.get(d) || x.tag.set(d, []).get(d)).push({h, o: O.get(h), m}); });
+    st.push(x); o.textContent = `geladen: ${st.length} – ${x.name}`; await warte(2500);
+  }
+  const R = {FERTIG: true, stationen: st.map(x => x.name), zeitraum: ['2026-10-01', BIS]}, tage = [...new Set(st.flatMap(x => [...x.tag.keys()]))].sort((a, b) => a - b).filter(d => d >= TEST);
+  for (const L of LS) {
+    // Eichung wöchentlich aus den 60 Tagen davor: Stunde und ganzes Fotolicht
+    let cH = null, cT = null, last = -99; const S = [], T = new Map();
+    for (const d of tage) {
+      if (d - last >= 7) { const X = [], Y = [], XT = [], YT = []; for (const x of st) for (let k = d - 60; k < d; k++) { const r = x.tag.get(k); if (!r || r.some(q => !q.m[L])) continue; for (const q of r) { X.push([1, q.m[L].alle]); Y.push(q.o >= .5 ? 1 : 0); } XT.push([1, avg(r.map(q => q.m[L].alle))]); YT.push(avg(r.map(q => q.o)) >= .5 ? 1 : 0); } if (XT.length > 100) { cH = logit(X, Y); cT = logit(XT, YT); last = d; } }
+      if (!cH) continue;
+      for (const x of st) { const r = x.tag.get(d); if (!r || r.length < 3 || r.some(q => !q.m[L])) continue;
+        for (const q of r) S.push({y: q.o >= .5 ? 1 : 0, icon: q.m[L].icon >= .5 ? 1 : 0, p: sig(cH[0] + cH[1] * q.m[L].alle)});
+        const e = {x, o: avg(r.map(q => q.o)), icon: avg(r.map(q => q.m[L].icon)), alle: avg(r.map(q => q.m[L].alle))}; e.p = sig(cT[0] + cT[1] * e.alle); (T.get(d) || T.set(d, []).get(d)).push(e); }
+    }
+    // 1) Zeigt die Karte in einer Stunde Sonne – war sie da?
+    const A = {}; A.stunden = S.length; A.sonnig_insgesamt = pc(S.filter(q => q.y).length, S.length);
+    A.karte_zeigt_sonne_und_es_stimmte = pc(S.filter(q => q.icon && q.y).length, S.filter(q => q.icon).length); A.karte_zeigt_keine_sonne_und_es_stimmte = pc(S.filter(q => !q.icon && !q.y).length, S.filter(q => !q.icon).length);
+    A.unsere_werte_sagen_sonne_und_es_stimmte = pc(S.filter(q => q.p >= .5 && q.y).length, S.filter(q => q.p >= .5).length); A.unsere_werte_sagen_keine_und_es_stimmte = pc(S.filter(q => q.p < .5 && !q.y).length, S.filter(q => q.p < .5).length);
+    A.treffer_gesamt = {karte: pc(S.filter(q => q.icon === q.y).length, S.length), unsere: pc(S.filter(q => (q.p >= .5 ? 1 : 0) === q.y).length, S.length)}; A.brier = {karte: r2(avg(S.map(q => (q.icon - q.y) ** 2))), unsere: r2(avg(S.map(q => (q.p - q.y) ** 2)))};
+    // 2) Zwei Orte am selben Tag (mind. 40 km auseinander), einer deutlich sonniger (mind. 30 % der Zeit): welcher wird als sonniger angesagt?
+    const paar = {karte: [0, 0], unsere: [0, 0], unsere_klar: [0, 0]}; let paare = 0, deutlich = 0; const je = {'40–80 km': [0, 0], 'über 80 km': [0, 0]};
+    for (const E of T.values()) for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length; j++) { const a = E[i], b = E[j], k = km(a.x, b.x); if (k < 40) continue; paare++; const w = a.o - b.o; if (Math.abs(w) < .3) continue; deutlich++;
+      const di = a.icon - b.icon, du = a.alle - b.alle, dp = a.p - b.p; if (Math.abs(di) > .02) { paar.karte[1]++; if (di * w > 0) paar.karte[0]++; } if (Math.abs(du) > .02) { paar.unsere[1]++; if (du * w > 0) paar.unsere[0]++; const z = je[k < 80 ? '40–80 km' : 'über 80 km']; z[1]++; if (du * w > 0) z[0]++; } if (Math.abs(dp) >= .15) { paar.unsere_klar[1]++; if (dp * w > 0) paar.unsere_klar[0]++; } }
+    const B = {ortspaare: paare, einer_deutlich_sonniger: pc(deutlich, paare), richtiger_ort_karte: pc(...paar.karte), richtiger_ort_unsere: pc(...paar.unsere), richtiger_ort_unsere_wenn_mind_15_punkte_unterschied: pc(...paar.unsere_klar), nach_entfernung: Object.fromEntries(Object.entries(je).map(([k, v]) => [k, pc(...v)]))};
+    // wenn wir einen klaren Unterschied anzeigen: wie oft war der angesagte Ort wirklich sonniger / gleich / schlechter?
+    let g = 0, gl = 0, sch = 0; for (const E of T.values()) for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length; j++) { const a = E[i], b = E[j]; if (km(a.x, b.x) < 40 || Math.abs(a.p - b.p) < .15) continue; const w = (a.o - b.o) * Math.sign(a.p - b.p); w > .1 ? g++ : w < -.1 ? sch++ : gl++; } B.klarer_unterschied_angezeigt = {n: g + gl + sch, wirklich_sonniger: pc(g, g + gl + sch), etwa_gleich: pc(gl, g + gl + sch), schlechter: pc(sch, g + gl + sch)};
+    // 3) Nutzen: immer am selben Ort fotografieren oder am angesagt sonnigsten Ort?
+    const N = [...T.values()].filter(E => E.length >= 6), best = (E, k) => E.reduce((a, b) => b[k] > a[k] ? b : a);
+    const C = {tage: N.length, sonne_im_fotolicht_fester_ort: r2(avg(N.map(E => avg(E.map(e => e.o))))), am_sonnigsten_ort_laut_karte: r2(avg(N.map(E => best(E, 'icon').o))), am_sonnigsten_ort_laut_uns: r2(avg(N.map(E => best(E, 'alle').o))), am_wirklich_sonnigsten: r2(avg(N.map(E => best(E, 'o').o))),
+      tage_mit_mind_halber_sonne: {fester_ort: pc(Math.round(avg(N.map(E => avg(E.map(e => e.o >= .5 ? 1 : 0)))) * N.length), N.length), laut_karte: pc(N.filter(E => best(E, 'icon').o >= .5).length, N.length), laut_uns: pc(N.filter(E => best(E, 'alle').o >= .5).length, N.length), bestmoeglich: pc(N.filter(E => best(E, 'o').o >= .5).length, N.length)}};
+    // Schwankt die Sonne überhaupt zwischen den Orten?
+    C.tage_mit_sonnigen_und_trueben_orten = pc(N.filter(E => { const k = E.filter(e => e.o >= .5).length; return k > 0 && k < E.length; }).length, N.length);
+    R[L ? L + ' Tag(e) vorher' : 'am selben Tag'] = {stunde: A, ortsvergleich: B, nutzen: C};
+  }
+  o.textContent = JSON.stringify(R, null, 1);
+} catch (e) { o.textContent = 'FEHLER ' + e.message + ' ' + e.stack; }
+</script></body></html>

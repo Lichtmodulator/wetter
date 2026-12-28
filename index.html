@@ -1057,6 +1057,8 @@ function dayList14() {
   const set = new Set(S.days.map(d => d.dk)); (S.ens || []).forEach(e => set.add(e.dk));
   return [...set].sort().slice(0, 14);
 }
+// Freigabe Alexander 28.12.2026: Unter 25 % Chance auf mind. halbe Zeit Sonne ist ein Tag kein Shooting-Alert (vorher 12 %)
+const CH_MIN = .25;
 function photoScore(dk, i) {
   const src = i >= 3 && S.ens?.raw ? 'ens' : 'det', now = Date.now();
   const bl = []; for (let a = 0; a < 24; a += 3) { const b = blockStats(dk, a, a + 3, src, true); if (b && b.lightN > 0 && b.endMs > now) bl.push({a, ...b}); }
@@ -1070,7 +1072,7 @@ function photoScore(dk, i) {
   const det = S.days.find(d => d.dk === dk), en = (S.ens || []).find(e => e.dk === dk);
   const fot = blockStats(dk, 0, 24, src, true), rainF = fot?.rain ?? rain, conf = sich(src === 'det' ? det : en, fot, src);
   // geeichte Tage: Die Note darf nicht besser sein als die Chance im besten Block (sonst „gut“ bei 9 % – Fehler gefunden 27.12.2026)
-  const ch = best?.chance, r0 = score >= .45 ? 3 : score >= .28 ? 2 : score >= .15 ? 1 : 0, rating = nn(ch) ? Math.min(r0, ch >= .6 ? 3 : ch >= .35 ? 2 : ch >= .12 ? 1 : 0) : r0;
+  const ch = best?.chance, r0 = score >= .45 ? 3 : score >= .28 ? 2 : score >= .15 ? 1 : 0, rating = nn(ch) ? Math.min(r0, ch >= .6 ? 3 : ch >= .35 ? 2 : ch >= CH_MIN ? 1 : 0) : r0;
   return {dk, i, src, sunH, lightH, frac, rain, rainF, dropF: fot?.drop, score, rank, best, conf, rating, chance: ch, cal: bl.every(b => b.cal), kind: best?.kind};
 }
 const RATE = [['kaum Sonne', 'b-mut'], ['mäßig', 'b-warn'], ['gut', 'b-ok'], ['sehr gut', 'b-ok']];
@@ -1789,7 +1791,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-28-18';
+const APP_V = '2026-12-28-19';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
