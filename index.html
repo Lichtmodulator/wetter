@@ -907,7 +907,8 @@ function calChance(slots) { const v = slots.filter(x => x.light).map(x => calHou
 const pastSun = h => S.sat?.hrs.get(h) ?? S.bs?.obs.get(h)?.sun;
 // Stundensymbol: Ist kein Regen/Nebel gemeldet, zählt bei Tageslicht die geeichte Sonne – dieselbe Rechnung wie Tageszeiten und Shooting-Alert.
 // Vorher zählte nur die Bewölkung: hohe dünne Wolken ergaben „Wolken“, obwohl darüber 63 % Sonne stand (Hinweis Alexander 27.12.2026)
-function kindSat(c, day) { const k = kindOf(c, day); if (!day || !['clear', 'partly', 'cloudy', 'overcast'].includes(k) || !slotMeta(c.h).light) return k; const x = calHour(c.h); return !x ? k : x.E >= .5 ? 'clear' : x.E >= .2 ? 'partly' : k === 'overcast' ? k : 'cloudy'; }
+// „Schauer“ zeigt eine Sonne: nur, wenn in der Stunde auch mind. 12 Min. Sonne erwartet werden, sonst (und nachts) Wolke mit Tropfen (28.12.2026)
+function kindSat(c, day) { const k = kindOf(c, day); if (k === 'showers') { const x = day && slotMeta(c.h).light ? calHour(c.h) : null; return !day || (x ? x.E < .2 : !slotMeta(c.h).light) ? 'drizzle' : k; } if (!day || !['clear', 'partly', 'cloudy', 'overcast'].includes(k) || !slotMeta(c.h).light) return k; const x = calHour(c.h); return !x ? k : x.E >= .5 ? 'clear' : x.E >= .2 ? 'partly' : k === 'overcast' ? k : 'cloudy'; }
 // ---- Gemessen statt vorhergesagt: vergangene Stunden zeigen die DWD-Messung (Wunsch 22.12.2026: Sonne ab 13 Uhr war in der App nicht zu sehen) ----
 function measSlots(slots) {
   // Sonne: Satellit am Ort (sat = true), sonst die nächste DWD-Station; stH = Sonne an der Station zum Vergleich
@@ -1368,7 +1369,7 @@ const filmTag = f => f.h ? f.dk : dayKey(f.ms), tagN = dk => { const n = Math.ro
 const hSp = h => { const m = slotMeta(h); return `${m.sh}–${m.sh + 1} Uhr`; };
 function wkPunkt(k, f) { // alles für Punkt k im Bild f: s Sonnenanteil, r Regen, kind Symbol (null = nur Name)
   const W = S.wk, p = W.P[k];
-  if (f.h) { const s = wkSonne(k, f.h), r = wkRegen(k, f.h), c = p.hier && S.cmap?.get(f.h), day = isDay(f.ms); let kind = null; if (c) kind = kindSat(c, day); else if (r && r.pop >= .5 && r.pr >= .1) kind = r.pr < .3 ? 'drizzle' : 'rain'; else if (r && r.pop >= .3) kind = 'showers'; else if (nn(s) && day) kind = s >= .5 ? 'clear' : s >= .2 ? 'partly' : 'cloudy'; return {s, r, kind}; }
+  if (f.h) { const s = wkSonne(k, f.h), r = wkRegen(k, f.h), c = p.hier && S.cmap?.get(f.h), day = isDay(f.ms); let kind = null; if (c) kind = kindSat(c, day); else if (r && r.pop >= .5 && r.pr >= .1) kind = r.pr < .3 ? 'drizzle' : 'rain'; else if (r && r.pop >= .3) kind = day && nn(s) && s >= .2 ? 'showers' : 'drizzle'; else if (nn(s) && day) kind = s >= .5 ? 'clear' : s >= .2 ? 'partly' : 'cloudy'; return {s, r, kind}; }
   const i = f.r, zuk = f.ms > Date.now(), n = wkNass(k, i), s = zuk ? wkSonne(k, Math.ceil(f.ms / HOUR)) : wkSonneSat(k, f.ms), akt = i === film[filmJetzt()]?.r;
   if (akt && p.hier) return {s, n, zuk, kind: jetztKind(), akt}; let t = s; if (akt && wkSatP(k)?.step === 600e3 && nn(s)) t = sunGerade(wkSatP(k).raw, null) ?? s;
   return {s, n, zuk, akt, kind: n?.wet ? (n.mmh < .2 ? 'drizzle' : 'rain') : !nn(t) ? null : t >= (zuk ? .5 : .65) ? 'clear' : t >= .2 ? 'partly' : 'cloudy'};
@@ -1961,7 +1962,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-28-21';
+const APP_V = '2026-12-28-22';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
