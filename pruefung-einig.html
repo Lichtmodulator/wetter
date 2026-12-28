@@ -1,0 +1,53 @@
+<!DOCTYPE html><html lang="de"><meta charset="utf-8"><meta name="robots" content="noindex"><title>Prüfung Einigkeit</title>
+<body style="font:13px sans-serif"><h1>Prüfung: Wie oft stimmt es, wenn sich die Modelle bei Sonne und Regen einig sind?</h1><pre id="o" style="white-space:pre-wrap">läuft …</pre>
+<script type="module">
+// Frage Alexander 28.12.2026: Einigkeit bei Sonne und Regen zählt mehr als bei der Temperatur. Geprüft wird je Tag das Fotolicht (volle Stunden, Sonne mind. 6°) an den 7 Lernstationen, 9 Modelle, 1/2/3/5 Tage vorher.
+// Zählweise wie in der App: Modell „sonnig“ = mind. die Hälfte der Stunden mit mind. 20 Min. Sonne (Sonnendauer mit der App-Korrektur aus den 30 Tagen davor); Modell „Regen“ = mind. 0,5 mm.
+import {IDS, elev, logit} from './lernen/kern.js';
+const o = document.getElementById('o'), H = 3600e3, D = 864e5, BS = 'https://api.brightsky.dev', nn = v => v !== null && v !== undefined && Number.isFinite(v), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const VON = '2026-08-01', BIS = '2026-12-27', TEST = Date.parse('2026-10-01T00:00Z') / D, LS = [1, 2, 3, 5];
+const warte = ms => new Promise(r => setTimeout(r, ms)), sum = a => a.reduce((p, q) => p + q, 0), avg = a => a.length ? sum(a) / a.length : null;
+async function J(u) { for (let k = 0; ; k++) { try { const r = await fetch(u); if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 160)); return await r.json(); } catch (e) { if (k >= 5) throw e; await warte(5000 * (k + 1)); } } }
+const pc = (a, b) => b ? `${Math.round(a / b * 100)} % (${a}/${b})` : '–';
+try {
+  const w = await (await fetch('./lernen/werte.json')).json(), s = await J(`${BS}/sources?lat=${w.region.lat}&lon=${w.region.lon}&max_dist=160000`), st = [];
+  for (const q of s.sources) if (q.observation_type === 'current' && q.dwd_station_id && w.stationen.includes(q.station_name.toUpperCase()) && !st.some(x => x.id === q.dwd_station_id)) st.push({id: q.dwd_station_id, name: q.station_name, lat: q.lat, lon: q.lon});
+  const F = [];
+  for (const x of st) {
+    const ob = await J(`${BS}/weather?dwd_station_id=${x.id}&date=${VON}T00:00Z&last_date=${BIS}T23:00Z`), ty = Object.fromEntries(ob.sources.map(q => [q.id, q.observation_type])), O = new Map();
+    for (const z of ob.weather) { const ok = k => ty[z.fallback_source_ids?.[k] ?? z.source_id] !== 'forecast'; O.set(Date.parse(z.timestamp) / H, {pr: nn(z.precipitation) && ok('precipitation') ? z.precipitation : null, su: nn(z.sunshine) && ok('sunshine') ? z.sunshine / 60 : null}); }
+    const f = {}; for (const v of ['sunshine_duration', 'precipitation', 'temperature_2m']) { f[v] = (await J(`https://previous-runs-api.open-meteo.com/v1/forecast?latitude=${x.lat}&longitude=${x.lon}&hourly=${LS.map(L => `${v}_previous_day${L}`).join(',')}&models=${IDS.join(',')}&start_date=${VON}&end_date=${BIS}&timeformat=unixtime`)).hourly; await warte(1200); }
+    const T = f.sunshine_duration.time.map(t => t / 3600), tag = new Map();
+    T.forEach((h, k) => { const d = Math.floor((h - .5) / 24), e = tag.get(d) || tag.set(d, {foto: [], hell: [], alle: []}).get(d), a = (h - 1) * H; e.alle.push(k); if (elev(a + H / 2, x.lat, x.lon) > 1) e.hell.push(k); if (elev(a + 900e3, x.lat, x.lon) >= 6 && elev(a + 2700e3, x.lat, x.lon) >= 6) e.foto.push(k); });
+    const G = (v, L, m) => f[v][`${v}_previous_day${L}_${m}`], fak = (m, d) => { let so = 0, sf = 0, n = 0; for (let k = d - 30; k < d; k++) { const e = tag.get(k); if (!e) continue; const a = G('sunshine_duration', 1, m), p = e.hell.map(i => [a?.[i], O.get(T[i])?.su]); if (!p.length || p.some(q => !nn(q[0]) || !nn(q[1]))) continue; const g = .5 ** ((d - k) / 10); sf += g * sum(p.map(q => q[0])) / 3600; so += g * sum(p.map(q => q[1])); n++; } return n >= 7 && sf > .5 ? clamp(1 - .5 * (1 - so / sf), .4, 1.3) : 1; };
+    let n = 0;
+    for (const [d, e] of tag) {
+      if (e.foto.length < 3 || d < Date.parse(VON + 'T00:00Z') / D + 8) continue; const q = e.foto.map(i => O.get(T[i])); if (q.some(z => !z || !nn(z.su) || !nn(z.pr))) continue; n++;
+      const fk = IDS.map(m => fak(m, d)), r = {d, st: x.name, sun: avg(q.map(z => z.su)), mm: sum(q.map(z => z.pr)), L: {}};
+      for (const L of LS) {
+        const S = [], R = [], X = [], roh = [];
+        IDS.forEach((m, j) => { const a = G('sunshine_duration', L, m), b = G('precipitation', L, m), c = G('temperature_2m', L, m), va = e.foto.map(i => a?.[i]), vb = e.foto.map(i => b?.[i]), vc = e.alle.map(i => c?.[i]);
+          if (va.every(nn)) { S.push(va.filter(v => v * fk[j] >= 1200).length / va.length >= .5 ? 1 : 0); roh.push(avg(va) / 3600); } if (vb.every(nn)) R.push(sum(vb) >= .5 - 1e-9 ? 1 : 0); if (vc.every(nn)) X.push(Math.max(...vc)); });
+        if (S.length < 6 || R.length < 6 || X.length < 6) continue; const mu = avg(X); r.L[L] = {s: avg(S), r: avg(R), sd: Math.sqrt(avg(X.map(v => (v - mu) ** 2))), roh: avg(roh)};
+      }
+      F.push(r);
+    }
+    o.textContent = `geladen: ${x.name} (${n} Tage)`;
+  }
+  const yS = r => r.sun >= .5 ? 1 : 0, yR = r => r.mm >= .45 ? 1 : 0, ei = p => Math.max(p, 1 - p), stu = p => ei(p) >= .8 ? 2 : ei(p) >= .65 ? 1 : 0, NAM = ['uneinig', 'überwiegend', 'einig'];
+  // geeichte Chance fürs Fotolicht, wöchentlich gelernt aus den 60 Tagen davor
+  for (const L of LS) { let c = null, last = -99; for (const d of [...new Set(F.map(r => r.d))].sort((a, b) => a - b)) { if (d < TEST) continue; if (d - last >= 7) { const A = F.filter(r => r.d < d && r.d >= d - 60 && r.L[L]); if (A.length > 60) { c = logit(A.map(r => [1, r.L[L].roh]), A.map(yS)); last = d; } } if (c) for (const r of F) if (r.d === d && r.L[L]) r.L[L].ch = 1 / (1 + Math.exp(-c[0] - c[1] * r.L[L].roh)); } }
+  const R = {FERTIG: true, stationen: st.map(x => x.name), zeitraum: ['2026-10-01', BIS]};
+  for (const L of LS) {
+    const A = F.filter(r => r.d >= TEST && r.L[L] && nn(r.L[L].ch)), z = r => r.L[L], okS = r => (z(r).s >= .5 ? 1 : 0) === yS(r), okR = r => (z(r).r >= .5 ? 1 : 0) === yR(r), okC = r => (z(r).ch >= .5 ? 1 : 0) === yS(r);
+    const tr = (B, ok) => pc(B.filter(ok).length, B.length), je = (k, ok) => Object.fromEntries([2, 1, 0].map(i => [NAM[i], tr(A.filter(r => k(r) === i), ok)]));
+    const alt = r => { let c = z(r).sd < 1 ? 2 : z(r).sd < 2.2 ? 1 : 0; if (z(r).r > .3 && z(r).r < .7) c = Math.max(0, c - 1); return c; }, neu = r => Math.min(stu(z(r).s), stu(z(r).r)), chS = r => { const e = ei(z(r).ch); return e >= .85 ? 2 : e >= .7 ? 1 : 0; }, neuC = r => Math.min(chS(r), stu(z(r).r));
+    R[L + ' Tag(e) vorher'] = {tage: A.length, sonnig: pc(A.filter(yS).length, A.length), regen: pc(A.filter(yR).length, A.length),
+      SONNE_nach_einigkeit: je(r => stu(z(r).s), okS), SONNE_einig_sonnig: tr(A.filter(r => z(r).s >= .8), okS), SONNE_einig_trueb: tr(A.filter(r => z(r).s <= .2), okS), SONNE_anteil_modelle_gegen_eingetreten: Array.from({length: 5}, (_, i) => { const B = A.filter(r => Math.min(4, Math.floor(z(r).s * 5)) === i); return `${i * 20}–${i * 20 + 20} %: ${pc(B.filter(yS).length, B.length)}`; }),
+      SONNE_nach_geeichter_chance: je(chS, okC), CHANCE_hoch: tr(A.filter(r => z(r).ch >= .85), okC), CHANCE_niedrig: tr(A.filter(r => z(r).ch <= .15), okC),
+      REGEN_nach_einigkeit: je(r => stu(z(r).r), okR), REGEN_einig_regen: tr(A.filter(r => z(r).r >= .8), okR), REGEN_einig_trocken: tr(A.filter(r => z(r).r <= .2), okR),
+      BEIDES_richtig: {bisher_temperatur: je(alt, r => okS(r) && okR(r)), neu_sonne_und_regen: je(neu, r => okS(r) && okR(r)), neu_mit_geeichter_chance: je(neuC, r => okC(r) && okR(r)), nur_temperatur: je(r => z(r).sd < 1 ? 2 : z(r).sd < 2.2 ? 1 : 0, r => okS(r) && okR(r))}};
+  }
+  o.textContent = JSON.stringify(R, null, 1);
+} catch (e) { o.textContent = 'FEHLER ' + e.message + ' ' + e.stack; }
+</script></body></html>
