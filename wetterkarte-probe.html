@@ -139,7 +139,7 @@ function zeigen() {
   markers.forEach(m => m.remove()); markers = []; const A = W.map(o => ({...o, w: wert(o, L0, TEILE[T0][1], TEILE[T0][2])})).filter(o => o.w).sort((a, b) => b.w.p - a.w.p);
   if (!A.length) { $('#liste').innerHTML = '<h2>Kein Fotolicht mehr in diesem Zeitraum</h2>'; flaeche.p = null; flaeche.neu(); return; }
   const lohnt = A[0].w.p >= .25; flaeche.p = A.map(o => [o.la, o.lo, o.w.p]); flaeche.neu();
-  A.forEach((o, i) => { markers.push(L.marker([o.la, o.lo], {icon: L.divIcon({className: '', iconSize: [0, 0], html: `<div class="ort${lohnt && i < 3 ? ' top' : ''}">${icon(art(o.w), 26)}<b>${Math.round(o.w.p * 100)}%</b><small>${o.n}</small></div>`}), interactive: false, zIndexOffset: Math.round(o.w.p * 100)}).addTo(map)); });
+  A.forEach((o, i) => { markers.push(L.marker([o.la, o.lo], {icon: L.divIcon({className: '', iconSize: [0, 0], html: `<div class="ort${lohnt && i < 3 ? ' top' : ''}">${icon(art(o.w), 26)}<b>${pc(o.w.p)}</b><small>${o.n}</small></div>`}), interactive: false, zIndexOffset: Math.round(o.w.p * 100)}).addTo(map)); });
   const u = A[0].w, sp = A[0].w.p - A.at(-1).w.p;
   $('#sub').textContent = `${TAGE[L0].name}, ${u.von}–${u.bis} Uhr · Stand ${fB({hour: '2-digit', minute: '2-digit'}).format(Date.now())} Uhr`;
   $('#liste').innerHTML = `<h2>${lohnt ? 'Hier ist die Chance am größten' : 'Nirgends lohnt sich ein Sonnen-Shooting'}</h2><div class="mut">${sp < .15 ? 'Zwischen den Orten gibt es keinen klaren Unterschied.' : 'Unterschied zwischen den Orten: ' + Math.round(sp * 100) + ' Punkte.'}</div><table>${A.slice(0, 5).map(o => `<tr><td>${icon(art(o.w), 28)}</td><td>${o.n}</td><td class="s">☀ ${Math.round(o.w.p * 100)} %</td></tr>`).join('')}</table>`;
