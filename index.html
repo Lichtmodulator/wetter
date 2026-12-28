@@ -139,7 +139,7 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 .r14 .d small{display:block;font-weight:500;font-size:12px}
 .r14 .pp{font-size:13px;font-weight:700;color:var(--rain);text-align:right;line-height:1.25}
 .r14 .pp .ph{white-space:nowrap}.r14 .pp svg,.kz svg,.kleg svg{vertical-align:-1.5px;margin-right:1px}.r14 .pp .pn{display:block;font-size:12px;font-weight:600;white-space:nowrap}.r14 .pp .ph{font-size:14px}
-.kleg{margin:10px 2px 0}
+.kleg{margin:10px 2px 0}.ensw{font-size:12.5px;margin:6px 0 2px;padding:6px 9px;border-radius:9px;background:color-mix(in srgb,var(--warn) 16%,transparent)}
 .r14 .pp small{font-size:10.5px}.r14 .pp .sh{display:block;color:#b07d00;font-size:12px;white-space:nowrap}
 @media (prefers-color-scheme:dark){.r14 .pp .sh{color:#ffc94d}}
 .rng{display:grid;grid-template-columns:30px minmax(0,1fr) 30px;gap:6px;align-items:center;font-size:14px}
@@ -316,7 +316,7 @@ const VARMAP = {t: 'temperature_2m', at: 'apparent_temperature', rh: 'relative_h
 const ENS = {icon_seamless_eps: {name: 'DWD ICON-EPS', w: .2}, ecmwf_ifs025_ensemble: {name: 'ECMWF ENS', w: .35}, ecmwf_aifs025_ensemble: {name: 'ECMWF AIFS-ENS (KI)', w: .25}, ncep_gefs_seamless: {name: 'NOAA GEFS', w: .2}};
 const SRC_NAMES = {om: 'Open-Meteo: 9 Wettermodelle', prev: 'Open-Meteo: Modell-Rückblick 30 Tage', ens: 'Open-Meteo: Ensembles (173 Läufe)', bs: 'DWD über Bright Sky: Messwerte + MOSMIX', bscur: 'DWD über Bright Sky: aktuelle Messung', bsrec: 'DWD über Bright Sky: Messungen letzte 36 Std.', sat: 'Satellit (EUMETSAT/DWD über Open-Meteo): Sonne am Ort', cal: 'Eigene Eichung der Sonnen-Prozente (wöchentlich)', alerts: 'DWD-Unwetterwarnungen', nc: 'DWD-Radar am Standort (Nowcast)', radar: 'DWD-Radar Karte', fcmap: 'DWD-Kartendienst: ICON-EU Niederschlag 5 Tage', kp: 'NOAA: Kp-Index (Weltraumwetter)'};
 
-const SRC_KURZ = {om: '9 Wettermodelle', prev: 'Modell-Rückblick', bs: 'DWD-Messwerte', bscur: 'aktuelle DWD-Messung', bsrec: 'DWD-Messungen 36 Std.', sat: 'Satellit', cal: 'Eichung', alerts: 'DWD-Warnungen', nc: 'Regenradar', fcmap: '5-Tage-Regenkarte', kp: 'Kp-Index'};
+const SRC_KURZ = {om: '9 Wettermodelle', ens: 'Ensembles', prev: 'Modell-Rückblick', bs: 'DWD-Messwerte', bscur: 'aktuelle DWD-Messung', bsrec: 'DWD-Messungen 36 Std.', sat: 'Satellit', cal: 'Eichung', alerts: 'DWD-Warnungen', nc: 'Regenradar', fcmap: '5-Tage-Regenkarte', kp: 'Kp-Index'};
 const S = {
   loc: ls('wx.loc') || DEF_LOC, favs: ls('wx.favs') || [], drone: ls('wx.drone') || 'mavic4', showModels: false,
   tz: 'Europe/Berlin', src: {}, om: null, bs: null, cur: null, alerts: null, ver: null, W: null, cons: [], days: [],
@@ -478,6 +478,23 @@ function uebernehmen({om, bs, cur, al, prev, nc, kp, bsrec, sat, cal}) {
 const LETZTE_MAX = {sat: 75, cur: 60, bs: 180, bsrec: 720, prev: 720, cal: 1440, nc: 15, kp: 180};
 function letzte(tok, k, max) { const e = S.letzte?.tok === tok ? S.letzte[k] : null; return e && Date.now() - e.at <= max * 60e3 ? e.d : null; }
 function merke(tok, k, d) { if (!d || !(k in LETZTE_MAX)) return; if (S.letzte?.tok !== tok) S.letzte = {tok}; S.letzte[k] = {d, at: Date.now()}; }
+// Ensembles (Tag 4–14): beim Neuladen bleibt der letzte Stand desselben Orts bis zu 12 Stunden stehen; fällt die Quelle aus, versucht es die App bis zu 4-mal neu.
+// Vorher rechnete der Alert dann still mit den Einzelmodellen weiter und sprang z. B. von „möglich“ auf „gut“ (Fehler gefunden 28.12.2026)
+let ensGen = 0; const ENS_MAX = 12 * HOUR;
+function ensStand(tok) {
+  const e = S.ensRoh; S.ens = null;
+  if (e?.tok === tok && Date.now() - e.at < ENS_MAX) try { S.ens = processEns(e.d); } catch (x) { console.error(x); }
+  BSC.clear();
+}
+async function ladeEns(tok, url, gen, n = 0) {
+  const weg = () => tok !== S.loc.lat + ',' + S.loc.lon || gen !== ensGen;
+  S.ensWart = true; zeigEns(); const d = await getJSON(url, 'ens', 30000); if (weg()) return; S.ensWart = false;
+  if (d) S.ensRoh = {tok, d, at: Date.now()};
+  ensStand(tok); render14(); renderDrone(); zeigEns();
+  if (!d && n < 4) setTimeout(() => { if (!weg() && !document.hidden && !S.loading) ladeEns(tok, url, gen, n + 1); }, [12, 30, 60, 120][n] * 1000);
+}
+function zeigEns() { renderStamp(); renderInfo(); for (const id of ['#alertNow', '#alert3']) { const an = $(id); if (an) an.innerHTML = alertHtml(true); } }
+const ensTxt = () => S.ens ? (S.src.ens && !S.src.ens.ok && S.ensRoh ? `Ensembles gerade nicht erreichbar – Tag 4–14 vom letzten Stand (${hm(S.ensRoh.at)} Uhr).` : '') : S.ensWart ? 'Ab Tag 4 vorläufig aus Einzelmodellen – die 173 Ensemble-Läufe laden noch …' : S.src.ens && !S.src.ens.ok ? 'Ab Tag 4 nur aus Einzelmodellen – die 173 Ensemble-Läufe sind gerade nicht erreichbar.' : '';
 async function loadAll(neuversuch = false) {
   if (S.loading) return; S.loading = true; setBusy(true);
   const u = urls(); const tok = S.loc.lat + ',' + S.loc.lon; S.radar = null;
@@ -505,7 +522,7 @@ async function loadAll(neuversuch = false) {
     if (S.omRoh?.tok === tok && Date.now() - S.omRoh.at < 3 * HOUR) { R.om = S.omRoh.d; S.omAlt = S.omRoh.at; }
     if ((S.omNeu = (S.omNeu || 0) + 1) <= 5) setTimeout(() => { if (!document.hidden && !weg()) loadAll(true); }, 25000);
   }
-  uebernehmen(R);
+  uebernehmen(R); ensStand(tok);
   S.loading = false; setBusy(false); renderAll();
   // Einzelne ausgefallene Quellen still nachladen (nach 6 und 30 Sekunden); die 9 Modelle haben oben ihren eigenen Weg
   S.R = R; const KEY = {cur: 'bscur', al: 'alerts'};
@@ -516,13 +533,8 @@ async function loadAll(neuversuch = false) {
     if (weg() || S.loading || S.R !== R) return; if (neu.some(Boolean)) uebernehmen(R); if (neu.some(Boolean)) renderAll(); else renderStamp();
   } })().catch(e => console.error(e));
   setTimeout(() => { if (!document.hidden && tok === S.loc.lat + ',' + S.loc.lon) loadFc(false, true).catch(e => console.error(e)); }, 2500);
-  S.ens = null; renderInfo();
-  const ens = await getJSON(u.ens, 'ens', 30000);
-  if (tok !== S.loc.lat + ',' + S.loc.lon) return;
-  try { S.ens = ens ? processEns(ens) : null; } catch (e) { console.error(e); S.ens = null; }
-  BSC.clear();
-  render14(); renderInfo(); renderDrone();
-  for (const id of ['#alertNow', '#alert3']) { const an = $(id); if (an) an.innerHTML = alertHtml(true); }
+  await ladeEns(tok, u.ens, ++ensGen);
+  if (weg()) return;
   if (view() === 'radar') loadRadar();
 }
 
@@ -1081,7 +1093,7 @@ function alertHtml(compact) {
   const top = A.all.filter(x => x.i < 7).sort((a, b) => b.rank - a.rank)[0];
   const head = top && top.rating >= 2 && !offen(top) ? `Top-Tag: ${relDayS(top.dk)}${top.best ? ', ' + bestRange(top.best) : ''}` : 'Beste Sonnentage';
   return `<div class="alertc"><div class="row" style="justify-content:space-between;align-items:flex-start"><h3 style="margin:0">📸 Shooting-Alert</h3><span class="mut" style="font-size:12px">${esc(head)}</span></div>
-    ${sec('Diese Woche', A.thisW)}${sec('Nächste Woche', A.nextW)}
+    ${ensTxt() ? `<div class="ensw">${ensTxt()}</div>` : ''}${sec('Diese Woche', A.thisW)}${sec('Nächste Woche', A.nextW)}
     ${compact ? `<div class="src">Nur Stunden mit Fotolicht: Sonne mind. ${FOTO_EL}° hoch${fotoToday()}.</div>` : `<div class="src">Bewertung: Anteil der Fotolicht-Stunden mit Sonne, abgezogen das Regenrisiko.${S.cal ? ' „Chance“ (Tag 1–3) = mindestens die halbe Zeit Sonne im genannten Fenster; die Note richtet sich danach.' : ''} Fotolicht = Sonne mind. ${FOTO_EL}° über dem Horizont${fotoToday()}; davor und danach ist es für Außenaufnahmen meist zu dunkel. Zeit = sonnigster 3-Stunden-Block, davon nur die vollen Stunden mit Fotolicht. Tag antippen für Details.${S.cal ? ' „Möglich“ und „unsicher“: Ab Tag 4 fehlt der Abgleich mit Messungen, dort rechnen die Modelle vermutlich etwas zu sonnig.' : ''}</div>`}</div>`;
 }
 function relDayS(dk) { const t = dayKey(Date.now()); if (dk === t) return 'Heute'; if (dk === dayKey(Date.now() + 864e5)) return 'Morgen'; const [y, m, d] = dk.split('-').map(Number); return ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]; }
@@ -1464,7 +1476,7 @@ function view() { return (location.hash || '#jetzt').slice(1); }
 function renderAll() { renderStamp(); renderNow(); render3(); render14(); renderDrone(); renderInfo(); }
 function renderStamp() {
   $('#locName').textContent = S.loc.name;
-  const bad = Object.entries(S.src).filter(([k, v]) => !v.ok && k !== 'radar' && k !== 'ens');
+  const bad = Object.entries(S.src).filter(([k, v]) => !v.ok && k !== 'radar' && (k !== 'ens' || !S.ens));
   $('#stamp').textContent = S.loadedAt ? `Stand ${hm(S.loadedAt)} Uhr · ${(() => { const f = S.cons.filter(c => c.h >= Math.floor(Date.now() / HOUR)).slice(0, 24); return f.length ? Math.max(...f.map(c => c.n)) : 0; })()} Quellen im Konsens` + (bad.length ? ` · fehlt gerade: ${bad.map(([k]) => SRC_KURZ[k] || k).join(', ')}` : '') : 'Lädt Daten …';
 }
 function errBox() {
@@ -1595,7 +1607,7 @@ function render14() {
   if (!rows.length) { el.innerHTML = errBox() + '<div class="skel"></div>'; return; }
   const vals = rows.flatMap(r => [...r.tmin, ...r.tmax]).filter(nn); const lo = Math.floor(Math.min(...vals)), hi = Math.ceil(Math.max(...vals));
   const P = v => ((v - lo) / Math.max(1, hi - lo) * 100).toFixed(1);
-  let h = errBox() + `<h2>14 Tage</h2><div class="src" style="margin-top:0">${S.ens ? 'Tage 1–3: Konsens aus 9 Modellen + DWD MOSMIX · danach: 173 Ensemble-Läufe von DWD, ECMWF und NOAA' : S.src.ens && !S.src.ens.ok ? 'Ensembles gerade nicht erreichbar – zeige Konsens der Einzelmodelle' : 'Ensembles laden …'}</div>`;
+  let h = errBox() + `<h2>14 Tage</h2><div class="src" style="margin-top:0">${S.ens ? 'Tage 1–3: Konsens aus 9 Modellen + DWD MOSMIX · danach: 173 Ensemble-Läufe von DWD, ECMWF und NOAA' : S.src.ens && !S.src.ens.ok && !S.ensWart ? 'Ensembles gerade nicht erreichbar – zeige Konsens der Einzelmodelle' : 'Ensembles laden …'}</div>`;
   const kl = kopf(rows[Math.min(1, rows.length - 1)].day, rows[Math.min(1, rows.length - 1)].src);
   h += alertHtml(true) + segNote() + `<div class="src kleg">${ICR} Regen im Fotolicht${kl.f ? ` (${kl.rng} Uhr)` : ''} · ${ICN}${ICR} übrige Zeit</div>`;
   rows.forEach((r, i) => {
@@ -1751,7 +1763,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-28-16';
+const APP_V = '2026-12-28-17';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
