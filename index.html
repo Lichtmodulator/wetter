@@ -133,12 +133,14 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 
 <style>
 .r14{background:var(--card);border-radius:14px;margin-top:6px}
-.r14 summary{display:grid;grid-template-columns:52px 34px 54px minmax(0,1fr) 14px;gap:8px;align-items:center;padding:8px 12px;cursor:pointer;list-style:none;min-height:52px}
+.r14 summary{display:grid;grid-template-columns:50px 34px 66px minmax(0,1fr) 12px;gap:6px;align-items:center;padding:8px 12px;cursor:pointer;list-style:none;min-height:52px}
 .r14 summary::-webkit-details-marker{display:none}
 .r14 .d{font-weight:700;line-height:1.1}
 .r14 .d small{display:block;font-weight:500;font-size:12px}
 .r14 .pp{font-size:13px;font-weight:700;color:var(--rain);text-align:right;line-height:1.25}
-.r14 .pp .sh{display:block;color:#b07d00;font-size:12px;white-space:nowrap}
+.r14 .pp .ph{white-space:nowrap}.r14 .pp svg,.kz svg,.kleg svg{vertical-align:-1.5px;margin-right:1px}.r14 .pp .pn{display:block;font-size:12px;font-weight:600;white-space:nowrap}.r14 .pp .ph{font-size:14px}
+.kleg{margin:10px 2px 0}
+.r14 .pp small{font-size:10.5px}.r14 .pp .sh{display:block;color:#b07d00;font-size:12px;white-space:nowrap}
 @media (prefers-color-scheme:dark){.r14 .pp .sh{color:#ffc94d}}
 .rng{display:grid;grid-template-columns:30px minmax(0,1fr) 30px;gap:6px;align-items:center;font-size:14px}
 .rng .lo{color:var(--mut);text-align:right}.rng .hi2{font-weight:700}
@@ -779,14 +781,14 @@ function buildDays() {
       const sw = mem.reduce((a, m) => a + m.w, 0); pop = mem.reduce((a, m) => a + m.w * (m.s >= RAIN_MM ? 1 : 0), 0) / sw; drop = mem.reduce((a, m) => a + m.w * (m.s >= DROP_MM ? 1 : 0), 0) / sw; popY = mem.filter(m => m.s >= RAIN_MM).length; popN = mem.length;
       const mxs = mem.map(m => m.mx); const mean = mxs.reduce((a, b) => a + b, 0) / mxs.length;
       const sd = Math.sqrt(mxs.reduce((a, b) => a + (b - mean) ** 2, 0) / mxs.length);
-      conf = sd < 1 ? 2 : sd < 2.2 ? 1 : 0; if (pop > .3 && pop < .7) conf = Math.max(0, conf - 1);
-      if (mem.length < 3) conf = Math.min(conf, 1);
+      conf = sd < 1 ? 2 : sd < 2.2 ? 1 : 0;
     }
     const dayH = hrs.filter(c => { const hh = hourOf(c.ms); return hh >= 9 && hh <= 16; });
     const ccm = (dayH.length ? dayH : hrs).map(c => c.cc).filter(nn);
     const prSum = rhr.reduce((a, c) => a + (c.pr || 0), 0);
     const g = hrs.map(c => c.g80 ?? c.gust).filter(nn);
-    const day = {dk, ms: hrs[0].ms, hrs, all, tmax: Math.max(...temps), tmin: Math.min(...temps), prSum, pop, drop, popY, popN, conf, gust: g.length ? Math.max(...g) : null, n: Math.max(...hrs.map(c => c.n)), partial: hrs.length < 20};
+    const day = {dk, ms: hrs[0].ms, hrs, all, tmax: Math.max(...temps), tmin: Math.min(...temps), prSum, pop, drop, popY, popN, conf0: conf, few: mem.length < 3, gust: g.length ? Math.max(...g) : null, n: Math.max(...hrs.map(c => c.n)), partial: hrs.length < 20};
+    day.conf = sich(day, pop);
     day.kind = dayKind(day, ccm.length ? ccm.reduce((a, b) => a + b, 0) / ccm.length : 50, hrs);
     days.push(day);
   }
@@ -943,7 +945,7 @@ function segKind(s) {
 }
 const BSC = new Map();
 function blockStats(dk, a, b, src, foto) {
-  const ck = dk + '|' + a + '|' + b + '|' + src + (foto ? '|f' : ''); if (BSC.has(ck)) return BSC.get(ck);
+  const ck = dk + '|' + a + '|' + b + '|' + src + (foto ? '|' + foto : ''); if (BSC.has(ck)) return BSC.get(ck);
   const r = blockStats_(dk, a, b, src, foto); BSC.set(ck, r); return r;
 }
 function blockStats_(dk, a, b, src, foto) {
@@ -951,7 +953,9 @@ function blockStats_(dk, a, b, src, foto) {
   const nowH = Math.floor(Date.now() / HOUR), E = src === 'ens' && S.ens?.raw ? S.ens.raw : null;
   const list = E ? E.list : S.om ? [...S.om.idx].map(([h, i]) => ({h, i})) : [...S.bs.mos.keys()].map(h => ({h}));
   let slots = slotsFor(dk, {a, b}, list);
-  if (foto) slots = slots.filter(x => x.foto && !x.past).map(x => ({...x, light: true}));
+  if (foto === 'rest') slots = slots.filter(x => !x.foto && !x.past);
+  else if (foto === 'all') slots = slots.filter(x => !x.past);
+  else if (foto) slots = slots.filter(x => x.foto && !x.past).map(x => ({...x, light: true}));
   if (!slots.length) return null;
   const ahead = Math.max(0, slots[0].h - nowH);
   let mem;
@@ -992,6 +996,26 @@ function blockStats_(dk, a, b, src, foto) {
     : ((out.cc ?? 90) < 30 ? 'clear-n' : (out.cc ?? 90) < 65 ? 'partly-n' : (out.cc ?? 90) < 85 ? 'cloudy' : 'overcast');
   return out;
 }
+// ---- Tageskopf (Wunsch Alexander 28.12.2026): Regen und Symbol gelten für die fotografisch nutzbaren Stunden, dieselben wie bei den Sonnenstunden; die übrige Zeit steht klein daneben ----
+// Vorher galt die Zahl für 0–24 Uhr: oben 98 %, in den Tageszeiten 35–56 %, weil auch Regen um 2 Uhr nachts mitzählte.
+// Sicherheit: Spanne der Höchstwerte, eine Stufe weniger, wenn sich die Quellen beim angezeigten Regen uneins sind
+function sich(d, rain) { let c = d?.conf0; if (c == null) return null; if (rain > .3 && rain < .7) c = Math.max(0, c - 1); return d.few ? Math.min(c, 1) : c; }
+function kopf(d, src) {
+  // d: Tag aus S.days (src 'det') oder S.ens (src 'ens'); f = Fotolicht, r = übrige Zeit, g = ganzer Tag; ist das Fotolicht heute vorbei, bleibt nur r
+  const f = blockStats(d.dk, 0, 24, src, true), r = blockStats(d.dk, 0, 24, src, 'rest'), g = blockStats(d.dk, 0, 24, src, 'all'), h = f || r;
+  const th = f && src !== 'ens' && (d.hrs || []).some(c => slotMeta(c.h).foto && (c.thunder || 0) >= .35 && c.pop >= .4);
+  // Symbol nach derselben Regel wie die Tageszeiten darunter, nur über alle Fotolicht-Stunden
+  let sy = f && segKind({light: true, rain: f.rain, sun: f.chance ?? f.sun}); if (f?.snow && (sy === 'rain' || sy === 'drizzle')) sy = 'snow';
+  return {f, r, g, h, rng: f ? bestRange(f).replace(' Uhr', '') : '', kind: th ? 'thunder' : f ? sy : null, conf: sich(d, h?.rain ?? d.pop)};
+}
+const ICN = '<svg width="11" height="11" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.6A9 9 0 0 1 9.4 3.5a9 9 0 1 0 11.1 11.1z" fill="var(--mut)"/></svg>';
+const pcT = v => nn(v) ? de(v * 100) + '\u00a0%' : '–';
+// ausführliche Zeile für 3 Tage, „Morgen“ und die aufgeklappte 14-Tage-Zeile
+function kopfTxt(k, tag) {
+  const q = x => x?.rN ? ` <small>(${x.rY} von ${x.rN})</small>` : '', tr = x => dropOn(x?.rain, x?.drop) ? ' · evtl. ein paar Tropfen' : '';
+  if (!k.f) return [`${ICN}${ICR} Regen bis Mitternacht <b>${pcT(k.r?.rain)}</b>${q(k.r)}${tr(k.r)}`];
+  return [`${ICR} Regen im Fotolicht (${tag && Date.now() >= k.f.startMs ? 'noch ' : ''}${k.rng} Uhr) <b>${pcT(k.f.rain)}</b>${q(k.f)}${tr(k.f)}`, ...(k.r ? [`${ICN}${ICR} übrige Zeit <b>${pcT(k.r.rain)}</b>`] : [])];
+}
 const pad2 = n => String(n % 24).padStart(2, '0');
 function windArrow(wd) { return nn(wd) ? `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${(wd + 180) % 360}deg)"><circle cx="12" cy="12" r="10" fill="none" stroke="var(--line)" stroke-width="2"/><path d="M12 4l4.5 13-4.5-3-4.5 3z" fill="var(--ink)"/></svg>` : ''; }
 function dayDetail(dk, sd, far, src) {
@@ -1025,10 +1049,10 @@ function photoScore(dk, i) {
   const rank = clamp(bl.reduce((p, b) => p + (nn(b.sunRaw) ? b.sunRaw : 0), 0) / 60 / lightH, 0, 1) * (1 - .6 * rain);
   const best = bl.reduce((x, b) => { const v = (nn(b.sunMin) ? b.sunMin / (b.lightN * 60) : 0) - .5 * (b.rain || 0); return !x || v > x.v ? {b, v} : x; }, null).b;
   const det = S.days.find(d => d.dk === dk), en = (S.ens || []).find(e => e.dk === dk);
-  const conf = src === 'det' ? det?.conf : en?.conf;
+  const fot = blockStats(dk, 0, 24, src, true), rainF = fot?.rain ?? rain, conf = sich(src === 'det' ? det : en, rainF);
   // geeichte Tage: Die Note darf nicht besser sein als die Chance im besten Block (sonst „gut“ bei 9 % – Fehler gefunden 27.12.2026)
   const ch = best?.chance, r0 = score >= .45 ? 3 : score >= .28 ? 2 : score >= .15 ? 1 : 0, rating = nn(ch) ? Math.min(r0, ch >= .6 ? 3 : ch >= .35 ? 2 : ch >= .12 ? 1 : 0) : r0;
-  return {dk, i, src, sunH, lightH, frac, rain, score, rank, best, conf, rating, chance: ch, cal: bl.every(b => b.cal), kind: best?.kind};
+  return {dk, i, src, sunH, lightH, frac, rain, rainF, dropF: fot?.drop, score, rank, best, conf, rating, chance: ch, cal: bl.every(b => b.cal), kind: best?.kind};
 }
 const RATE = [['kaum Sonne', 'b-mut'], ['mäßig', 'b-warn'], ['gut', 'b-ok'], ['sehr gut', 'b-ok']];
 // Ungeeichte Tage (ab Tag 4) bekommen kein „gut“: 5 Tage vorher trafen Ansagen um 70 % nur in 32 %, um 90 % nur in 54 % der Fälle zu (Blindtest 27.12.2026, 9 Modelle)
@@ -1051,7 +1075,7 @@ function alertHtml(compact) {
     const rng = x.best ? bestRange(x.best) : '';
     return `<button class="ai" data-day="${x.dk}"><span class="ad"><b>${relDayS(x.dk)}</b><small>${dmS(ms)}</small></span>${icon(x.kind || 'cloudy', 34)}
       <span class="am"><span class="badge ${rate(x)[1]}">${rate(x)[0]}</span>${x.rating >= 1 && rng ? ` <b>${rng}</b>` : ''}<br>
-      <small>☀ ca. ${de(x.sunH, 1)} Std. von ${de(x.lightH)} Std. Fotolicht${nn(x.chance) ? ` · Chance <b>${de(x.chance * 100)} %</b>` : ''} · Regen ${de(x.rain * 100)} %${dropOn(Math.max(x.rain, x.best?.rain ?? 0), x.best?.drop) ? ' (evtl. ein paar Tropfen)' : ''}${x.i >= 7 ? ' · Tendenz' : S.cal && !x.cal ? ' · noch ungeeicht' : x.conf != null ? ' · Sicherheit ' + CONF[x.conf][0] : ''}${x.best && x.best.sN && rng ? `<br>${x.best.sN > 12 ? 'Läufe' : 'Quellen'}: ${ICS} ${qn(x.best.sY, x.best.sN)} · ${ICR} ${qn(x.best.rY, x.best.rN)}` : ''}</small></span></button>`;
+      <small>☀ ca. ${de(x.sunH, 1)} Std. von ${de(x.lightH)} Std. Fotolicht${nn(x.chance) ? ` · Chance <b>${de(x.chance * 100)} %</b>` : ''} · Regen ${de(x.rainF * 100)} %${dropOn(x.rainF, x.dropF) ? ' (evtl. ein paar Tropfen)' : ''}${x.i >= 7 ? ' · Tendenz' : S.cal && !x.cal ? ' · noch ungeeicht' : x.conf != null ? ' · Sicherheit ' + CONF[x.conf][0] : ''}${x.best && x.best.sN && rng ? `<br>${x.best.sN > 12 ? 'Läufe' : 'Quellen'} ${rng.replace(' Uhr', '')}: ${ICS} ${qn(x.best.sY, x.best.sN)} ${ICR} ${qn(x.best.rY, x.best.rN)}` : ''}</small></span></button>`;
   };
   const sec = (t, arr) => `<div class="aw"><div class="at">${t}</div>${arr.length ? (arr.some(x => x.rating >= 2 && !offen(x)) ? '' : `<div class="mut" style="font-size:13px;margin:2px 0 4px">${arr[0].rating === 0 ? 'Kein guter Sonnentag in Sicht' : 'Noch kein sicherer Sonnentag'} – am ehesten:</div>`) + arr.map(item).join('') : '<div class="mut" style="font-size:13px">Keine Daten</div>'}</div>`;
   const top = A.all.filter(x => x.i < 7).sort((a, b) => b.rank - a.rank)[0];
@@ -1130,7 +1154,7 @@ function processEns(d) {
     const dayList = list.filter(x => slotMeta(x.h).dk === dk);
     const sunTot = members.map(m => { const f = sunF(ENS_BASE[m.model]); let s = 0, n = 0; for (const x of dayList) { const v = d.hourly[m.sk]?.[x.i]; if (nn(v)) { n++; s += v * f; } } return n >= 20 ? s / 3600 : null; });
     day.sunH = wpct(sunTot, members.map(m => present[m.model] ? ENS[m.model].w / tw / cnt[m.model] : 0), .5);
-    const spr = day.tmax[2] - day.tmax[0]; day.conf = spr < 3 ? 2 : spr < 6 ? 1 : 0; if (day.pop > .3 && day.pop < .7) day.conf = Math.max(0, day.conf - 1);
+    const spr = day.tmax[2] - day.tmax[0]; day.conf0 = spr < 3 ? 2 : spr < 6 ? 1 : 0; day.conf = sich(day, day.pop);
     out.push(day);
   }
   out.raw = {H: d.hourly, members, cnt, list: T.map((t, i) => ({h: Math.round(t / HOUR), i}))};
@@ -1506,7 +1530,7 @@ function renderNow() {
       <div class="src">Grundlage: ${Math.max(...n24.map(c => c.n))} Quellen (9 Modelle + DWD MOSMIX), nach Trefferquote der letzten 30 Tage gewichtet</div>${skillHtml(false)}</div>`;
   }
   const tm = S.days.find(d => d.dk === dayKey(Date.now() + 864e5));
-  if (tm) h += `<div class="card"><div class="dhead">${icon(tm.kind, 44)}<div><h3 style="margin:0">Morgen, ${dmS(tm.ms)}</h3><div class="mut" style="font-size:14px">${KTXT[tm.kind]} · Regen ${tm.pop != null ? de(tm.pop * 100) + ' %' + (tm.popN ? ` (${qn(tm.popY, tm.popN, true)})` : '') + (dropOn(tm.pop, tm.drop) ? ', evtl. ein paar Tropfen' : '') : '–'} · Böen bis ${de(tm.gust)} km/h</div></div><div class="t">${de(tm.tmax)}°<br><small class="mut">${de(tm.tmin)}°</small></div></div></div>`;
+  if (tm) { const k = kopf(tm, 'det'); h += `<div class="card" id="morgen"><div class="dhead">${icon(k.kind || tm.kind, 44)}<div><h3 style="margin:0">Morgen, ${dmS(tm.ms)}</h3><div class="mut kz" style="font-size:14px">${KTXT[k.kind || tm.kind]} · Böen bis ${de(tm.gust)} km/h<br>${kopfTxt(k).join('<br>')}</div></div><div class="t">${de(tm.tmax)}°<br><small class="mut">${de(tm.tmin)}°</small></div></div></div>`; }
   h += `<div class="src" style="text-align:center;margin:22px 0 4px">Sucrow Wetter · privates Projekt · ohne Gewähr<br>Daten: Deutscher Wetterdienst, Open-Meteo (CC BY 4.0), NOAA · Karte © OpenStreetMap</div>`;
   el.innerHTML = h;
 }
@@ -1518,9 +1542,9 @@ function render3() {
   const lo = Math.floor(Math.min(...allT) - 1), hi = Math.ceil(Math.max(...allT) + 1);
   let h = errBox() + `<div class="row" style="justify-content:space-between;margin-top:8px"><h2 style="margin:0">3 Tage, stündlich</h2><button class="chip" data-act="models" aria-pressed="${S.showModels}">Einzelmodelle</button></div><div id="alert3">${alertHtml(true)}</div>${segNote()}`;
   for (const d of ds) {
-    const used = new Set(d.hrs.flatMap(c => c.ids));
-    h += `<div class="dcard" data-card="${d.dk}"><div class="dhead">${icon(d.kind, 46)}<div><h3 style="margin:0">${relDay(d.ms)}, ${dmS(d.ms)}</h3><div class="mut" style="font-size:14px">${KTXT[d.kind]}</div></div><div class="t">${de(d.tmax)}° <small class="mut">/ ${de(d.tmin)}°</small></div></div>
-      <div class="dsum"><span>${d.dk === dayKey(Date.now()) ? 'Regen bis Mitternacht' : 'Regen am Tag'} <b>${d.pop != null ? de(d.pop * 100) + ' %' : '–'}</b>${d.popN ? ` <small>(${qn(d.popY, d.popN, true)})</small>` : ''}${dropOn(d.pop, d.drop) ? ' · evtl. ein paar Tropfen' : ''}</span><span>Menge <b>${de(d.prSum, 1)} mm</b></span><span>Böen bis <b>${de(d.gust)} km/h</b></span>${confB(d.conf)}</div>
+    const used = new Set(d.hrs.flatMap(c => c.ids)), k = kopf(d, 'det'), kd = k.kind || d.kind, heute = d.dk === dayKey(Date.now());
+    h += `<div class="dcard" data-card="${d.dk}"><div class="dhead">${icon(kd, 46)}<div><h3 style="margin:0">${relDay(d.ms)}, ${dmS(d.ms)}</h3><div class="mut" style="font-size:14px">${KTXT[kd]}</div></div><div class="t">${de(d.tmax)}° <small class="mut">/ ${de(d.tmin)}°</small></div></div>
+      <div class="dsum kz">${kopfTxt(k, heute).map(t => `<span>${t}</span>`).join('')}<span>Menge ${heute ? 'bis Mitternacht' : '0–24 Uhr'} <b>${de(d.prSum, 1)} mm</b></span><span>Böen bis <b>${de(d.gust)} km/h</b></span>${confB(k.conf)}</div>
       ${(() => { const m = d.dk === dayKey(Date.now()) ? measDay(d.dk) : null; return m && (nn(m.sunH) || nn(m.mm)) ? m.sat && nn(m.sunH) ? `<div class="src">Heute bisher: ${ICS} <b>${de(m.sunH, 1)} Std. Sonne</b> laut Satellit an deinem Ort (Stand ${hm(S.sat.last)} Uhr)${nn(m.stH) || nn(m.mm) ? `<br>Gemessen (${esc(sunStTxt())}): ${nn(m.stH) ? `${ICS} ${de(m.stH, 1)} Std.` : ''}${nn(m.mm) ? `${nn(m.stH) ? ' · ' : ''}${ICR} ${de(m.mm, 1)} mm` : ''}` : ''}</div>` : `<div class="src">Heute bisher gemessen (${esc(sunStTxt())}): ${nn(m.sunH) ? `${ICS} ${de(m.sunH, 1)} Std. Sonne` : ''}${nn(m.mm) ? `${nn(m.sunH) ? ' · ' : ''}${ICR} ${de(m.mm, 1)} mm` : ''}</div>` : ''; })()}
       ${segHtml(segsDet(d.dk), d.dk)}
       ${dayChart(d, lo, hi)}
@@ -1556,7 +1580,7 @@ function render14() {
   const el = $('#v-14tage');
   const det = S.days.slice(0, 3).filter(d => !d.partial || d === S.days[0]);
   const rows = []; const seen = new Set();
-  for (const d of det) { rows.push({dk: d.dk, ms: d.ms, kind: d.kind, pop: d.pop, popY: d.popY, popN: d.popN, tmin: [null, d.tmin, null], tmax: [null, d.tmax, null], conf: d.conf, src: 'det', n: d.n, pr: d.prSum, sd: segsDet(d.dk)}); seen.add(d.dk); }
+  for (const d of det) { rows.push({day: d, dk: d.dk, ms: d.ms, kind: d.kind, pop: d.pop, popY: d.popY, popN: d.popN, tmin: [null, d.tmin, null], tmax: [null, d.tmax, null], conf: d.conf, src: 'det', n: d.n, pr: d.prSum, sd: segsDet(d.dk)}); seen.add(d.dk); }
   const ensRows = S.ens || [];
   for (const e of ensRows) {
     if (rows.length >= 14) break;
@@ -1564,27 +1588,28 @@ function render14() {
     if (seen.has(e.dk)) { const r = rows.find(x => x.dk === e.dk); r.tmin[0] = e.tmin[0]; r.tmin[2] = e.tmin[2]; r.tmax[0] = e.tmax[0]; r.tmax[2] = e.tmax[2]; r.ens = e; continue; }
     const cc = dd ? (dd.hrs.map(c => c.cc).filter(nn)) : [];
     const kind = dayKind({pop: e.pop, prSum: e.p50}, cc.length ? cc.reduce((a, b) => a + b, 0) / cc.length : 60, null);
-    rows.push({dk: e.dk, ms: e.ms, kind, pop: e.pop, popY: e.popY, popN: e.popN, tmin: e.tmin, tmax: e.tmax, conf: e.conf, src: 'ens', n: e.n, ens: e, pr: e.p50, sd: e.segs ? {segs: e.segs, sunH: e.sunH, unit: 'Läufen'} : segsDet(e.dk)});
+    rows.push({day: e, dk: e.dk, ms: e.ms, kind, pop: e.pop, popY: e.popY, popN: e.popN, tmin: e.tmin, tmax: e.tmax, conf: e.conf, src: 'ens', n: e.n, ens: e, pr: e.p50, sd: e.segs ? {segs: e.segs, sunH: e.sunH, unit: 'Läufen'} : segsDet(e.dk)});
     seen.add(e.dk);
   }
-  if (!S.ens) for (const d of S.days.slice(3)) { if (rows.length >= 14) break; if (seen.has(d.dk)) continue; rows.push({dk: d.dk, ms: d.ms, kind: d.kind, pop: d.pop, popY: d.popY, popN: d.popN, tmin: [null, d.tmin, null], tmax: [null, d.tmax, null], conf: d.conf, src: 'det', n: d.n, pr: d.prSum, sd: segsDet(d.dk)}); }
+  if (!S.ens) for (const d of S.days.slice(3)) { if (rows.length >= 14) break; if (seen.has(d.dk)) continue; rows.push({day: d, dk: d.dk, ms: d.ms, kind: d.kind, pop: d.pop, popY: d.popY, popN: d.popN, tmin: [null, d.tmin, null], tmax: [null, d.tmax, null], conf: d.conf, src: 'det', n: d.n, pr: d.prSum, sd: segsDet(d.dk)}); }
   if (!rows.length) { el.innerHTML = errBox() + '<div class="skel"></div>'; return; }
   const vals = rows.flatMap(r => [...r.tmin, ...r.tmax]).filter(nn); const lo = Math.floor(Math.min(...vals)), hi = Math.ceil(Math.max(...vals));
   const P = v => ((v - lo) / Math.max(1, hi - lo) * 100).toFixed(1);
   let h = errBox() + `<h2>14 Tage</h2><div class="src" style="margin-top:0">${S.ens ? 'Tage 1–3: Konsens aus 9 Modellen + DWD MOSMIX · danach: 173 Ensemble-Läufe von DWD, ECMWF und NOAA' : S.src.ens && !S.src.ens.ok ? 'Ensembles gerade nicht erreichbar – zeige Konsens der Einzelmodelle' : 'Ensembles laden …'}</div>`;
-  h += alertHtml(true) + segNote();
+  const kl = kopf(rows[Math.min(1, rows.length - 1)].day, rows[Math.min(1, rows.length - 1)].src);
+  h += alertHtml(true) + segNote() + `<div class="src kleg">${ICR} Regen im Fotolicht${kl.f ? ` (${kl.rng} Uhr)` : ''} · ${ICN}${ICR} übrige Zeit</div>`;
   rows.forEach((r, i) => {
     if (i === 7) h += `<div class="sep">Ab hier nur Tendenz</div>`;
-    const ps = photoScore(r.dk, i);
+    const ps = photoScore(r.dk, i), k = kopf(r.day, r.src), kd = k.kind || r.kind, heute = r.dk === dayKey(Date.now());
     const u = nn(r.tmin[0]) && nn(r.tmax[2]) ? `<i class="u" style="left:${P(r.tmin[0])}%;width:${(P(r.tmax[2]) - P(r.tmin[0])).toFixed(1)}%"></i>` : '';
-    const col = r.conf == null ? 'var(--cloud2)' : ['var(--bad)', 'var(--warn)', 'var(--ok)'][r.conf];
-    h += `<details class="r14" data-dk="${r.dk}"><summary><div class="d">${i === 0 && dayKey(Date.now()) === r.dk ? 'Heute' : wdS(r.ms)}<small>${dmS(r.ms)}</small></div>${icon(r.kind, 32)}<div class="pp"><span class="${r.pop != null && r.pop < .1 ? 'lo' : ''}">${r.pop != null ? de(r.pop * 100) + '%' : ''}</span>${r.popN ? `<span class="pq">${qn(r.popY, r.popN)}</span>` : ''}<span class="sh">${ps ? '☀ ' + (r.dk === dayKey(Date.now()) ? 'noch ' : '') + de(ps.sunH, 1) + ' h' : ''}</span></div>
+    const col = k.conf == null ? 'var(--cloud2)' : ['var(--bad)', 'var(--warn)', 'var(--ok)'][k.conf];
+    h += `<details class="r14" data-dk="${r.dk}"><summary><div class="d">${i === 0 && dayKey(Date.now()) === r.dk ? 'Heute' : wdS(r.ms)}<small>${dmS(r.ms)}</small></div>${icon(kd, 32)}<div class="pp"><span class="ph${nn(k.h?.rain) && k.h.rain < .1 ? ' lo' : ''}">${k.f ? '' : ICN}${ICR}${nn(k.h?.rain) ? de(k.h.rain * 100) + '%' : '–'}</span>${k.h?.rN ? `<span class="pq">${qn(k.h.rY, k.h.rN)}</span>` : ''}${ps ? `<span class="sh">☀ ${heute && k.f && Date.now() >= k.f.startMs ? '<small>noch</small> ' : ''}${de(ps.sunH, 1)} h</span>` : ''}${k.f && k.r ? `<span class="pn">${ICN}${ICR}${nn(k.r.rain) ? de(k.r.rain * 100) + '%' : '–'}</span>` : ''}</div>
       <div class="rng"><span class="lo">${de(r.tmin[1])}°</span><div class="bar">${u}<i class="c" style="left:${P(r.tmin[1])}%;width:${Math.max(2, P(r.tmax[1]) - P(r.tmin[1])).toFixed(1)}%"></i></div><span class="hi2">${de(r.tmax[1])}°</span></div>
       <span class="cdot" style="background:${col}" title="Sicherheit"></span>${segHtml(r.sd, r.dk)}</summary>
-      <div class="more">${dayDetail(r.dk, r.sd, i >= 7, r.src)}${KTXT[r.kind]} · Regenwahrscheinlichkeit (≥ 0,5 mm) ${r.pop != null ? de(r.pop * 100) + ' %' + (r.popN ? ` (${qn(r.popY, r.popN, true)})` : '') : '–'} · Menge ${r.ens ? `wahrscheinlich ${de(r.ens.p50, 1)} mm, im ungünstigen Fall ${de(r.ens.p90, 1)} mm` : de(r.pr, 1) + ' mm'}<br>
-      ${r.ens ? `Höchstwert ${de(r.tmax[0])}° bis ${de(r.tmax[2])}°, Tiefstwert ${de(r.tmin[0])}° bis ${de(r.tmin[2])}° (80 % der Läufe) · ${r.ens.n} Läufe aus ${r.ens.models.map(m => ENS[m].name).join(', ')}` : `Konsens aus ${r.n} Quellen`} · Sicherheit ${r.conf != null ? CONF[r.conf][0] : '–'}</div></details>`;
+      <div class="more">${dayDetail(r.dk, r.sd, i >= 7, r.src)}<span class="kz">${k.f ? 'Fotolicht: ' : ''}${KTXT[kd]}<br>${kopfTxt(k, heute).join('<br>')}${k.f && k.r ? `<br>Ganzer Tag ${heute ? 'bis Mitternacht' : '0–24 Uhr'}: ${pcT(k.g?.rain)}${k.g?.rN ? ` <small>(${qn(k.g.rY, k.g.rN, true)})</small>` : ''}` : ''}</span> · Menge ${r.ens ? `wahrscheinlich ${de(r.ens.p50, 1)} mm, im ungünstigen Fall ${de(r.ens.p90, 1)} mm` : de(r.pr, 1) + ' mm'}<br>
+      ${r.ens ? `Höchstwert ${de(r.tmax[0])}° bis ${de(r.tmax[2])}°, Tiefstwert ${de(r.tmin[0])}° bis ${de(r.tmin[2])}° (80 % der Läufe) · ${r.ens.n} Läufe aus ${r.ens.models.map(m => ENS[m].name).join(', ')}` : `Konsens aus ${r.n} Quellen`} · Sicherheit ${k.conf != null ? CONF[k.conf][0] : '–'}</div></details>`;
   });
-  h += `<div class="src" style="margin-top:12px"><b style="color:var(--rain)">%</b> = Regenwahrscheinlichkeit · <b style="color:#c98f00">☀ h</b> = voraussichtliche Sonnenstunden im Fotolicht (${S.cal ? 'Tag 1–3 an DWD-Stationen geeicht' : 'nach gemessener Sonne korrigiert'}, heute: restlicher Tag).<br>Tag antippen = 3-Stunden-Ansicht mit Sonnenminuten, Regen und Wind.<br>Tageszeiten: <b style="color:#c98f00">gelb</b> = ${S.cal ? 'Tag 1–3: Chance auf mind. die halbe Zeit Sonne (geeicht), ab Tag 4: ' : 'Chance auf Sonne: '}Anteil der Stunden mit mind. 20 Min. Sonne über alle ${S.cal ? 'Läufe' : 'Modelle bzw. Läufe'} · <b style="color:var(--rain)">blau</b> = Chance auf Regen (mind. 0,5 mm im Abschnitt; darunter „evtl. Tropfen“) · ★ = bestes Fotofenster, dasselbe wie im Shooting-Alert · Vormittag zählt ab Sonnenaufgang<br>Balken: wahrscheinlichster Bereich Tief → Hoch · helle Fläche: Spanne, in der 80 % der Ensemble-Läufe liegen · Punkt: Sicherheit (grün hoch, orange mittel, rot gering)</div>`;
+  h += `<div class="src" style="margin-top:12px">${ICR} <b style="color:var(--rain)">%</b> = Chance auf mind. 0,5 mm Regen im Fotolicht (volle Stunden mit Sonne mind. ${FOTO_EL}° hoch), das Symbol daneben gilt für dieselben Stunden · ${ICN}${ICR} = dasselbe für die übrige Zeit (früh, abends, nachts). Je länger der Zeitraum, desto höher die Chance – deshalb liegen beide meist über den einzelnen Tageszeiten.<br><b style="color:#c98f00">☀ h</b> = voraussichtliche Sonnenstunden im Fotolicht (${S.cal ? 'Tag 1–3 an DWD-Stationen geeicht' : 'nach gemessener Sonne korrigiert'}, heute: restlicher Tag).<br>Tag antippen = 3-Stunden-Ansicht mit Sonnenminuten, Regen und Wind.<br>Tageszeiten: <b style="color:#c98f00">gelb</b> = ${S.cal ? 'Tag 1–3: Chance auf mind. die halbe Zeit Sonne (geeicht), ab Tag 4: ' : 'Chance auf Sonne: '}Anteil der Stunden mit mind. 20 Min. Sonne über alle ${S.cal ? 'Läufe' : 'Modelle bzw. Läufe'} · <b style="color:var(--rain)">blau</b> = Chance auf Regen (mind. 0,5 mm im Abschnitt; darunter „evtl. Tropfen“) · ★ = bestes Fotofenster, dasselbe wie im Shooting-Alert · Vormittag zählt ab Sonnenaufgang<br>Balken: wahrscheinlichster Bereich Tief → Hoch · helle Fläche: Spanne, in der 80 % der Ensemble-Läufe liegen · Punkt: Sicherheit (grün hoch, orange mittel, rot gering)</div>`;
   el.innerHTML = h;
 }
 function arrow(az) { return `<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${az + 180}deg)"><path d="M12 3l5 14-5-3-5 3z" fill="#f59f00"/></svg>`; }
@@ -1726,7 +1751,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-27-14';
+const APP_V = '2026-12-28-15';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
