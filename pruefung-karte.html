@@ -7,7 +7,7 @@ import {IDS, elev, logit} from './lernen/kern.js';
 const o = document.getElementById('o'), H = 3600e3, D = 864e5, BS = 'https://api.brightsky.dev', nn = v => v !== null && v !== undefined && Number.isFinite(v);
 const VON = '2026-08-01', BIS = '2026-12-27', TEST = Date.parse('2026-10-01T00:00Z') / D, LS = [0, 1, 2, 3], MAXST = 14;
 const warte = ms => new Promise(r => setTimeout(r, ms)), sum = a => a.reduce((p, q) => p + q, 0), avg = a => a.length ? sum(a) / a.length : null, sig = z => 1 / (1 + Math.exp(-z));
-async function J(u) { for (let k = 0; ; k++) { try { const r = await fetch(u); if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 160)); return await r.json(); } catch (e) { if (k >= 6) throw e; await warte(6000 * (k + 1)); } } }
+async function J(u, mal = 6) { for (let k = 0; ; k++) { try { const r = await fetch(u); if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 160)); return await r.json(); } catch (e) { if (k >= mal) throw e; await warte(6000 * (k + 1)); } } }
 const pc = (a, b) => b ? `${Math.round(a / b * 100)} % (${a}/${b})` : '–', r2 = v => v === null ? null : +v.toFixed(3);
 const km = (a, b) => Math.hypot((a.lat - b.lat) * 111.2, (a.lon - b.lon) * 111.3 * Math.cos(51 * Math.PI / 180));
 try {
@@ -15,12 +15,12 @@ try {
   for (const q of s.sources) if (q.observation_type === 'current' && q.dwd_station_id && Date.parse(q.last_record) > Date.now() - 2 * D && !cand.has(q.dwd_station_id)) cand.set(q.dwd_station_id, q);
   for (const q of [...cand.values()].sort((a, b) => a.distance - b.distance)) {
     if (st.length >= MAXST) break;
-    let ob; try { ob = await J(`${BS}/weather?dwd_station_id=${q.dwd_station_id}&date=2026-12-20T00:00Z&last_date=2026-12-21T23:00Z`); } catch (e) { continue; }
+    let ob; try { ob = await J(`${BS}/weather?dwd_station_id=${q.dwd_station_id}&date=2026-12-20T00:00Z&last_date=2026-12-21T23:00Z`, 0); } catch (e) { continue; }
     if (ob.weather.filter(w => nn(w.sunshine)).length < 40) continue;
     const x = {name: q.station_name, lat: q.lat, lon: q.lon, tag: new Map()};
     ob = await J(`${BS}/weather?dwd_station_id=${q.dwd_station_id}&date=${VON}T00:00Z&last_date=${BIS}T23:00Z`); const ty = Object.fromEntries(ob.sources.map(z => [z.id, z.observation_type])), O = new Map();
     for (const z of ob.weather) if (nn(z.sunshine) && ty[z.fallback_source_ids?.sunshine ?? z.source_id] !== 'forecast') O.set(Date.parse(z.timestamp) / H, z.sunshine / 60);
-    if (O.size < 2500) continue;
+    o.textContent = `prüfe ${x.name}: ${O.size} Messstunden`; if (O.size < 2500) continue;
     const v = L => 'sunshine_duration' + (L ? '_previous_day' + L : ''), f = (await J(`https://previous-runs-api.open-meteo.com/v1/forecast?latitude=${x.lat}&longitude=${x.lon}&hourly=${LS.map(v).join(',')}&models=${IDS.join(',')}&start_date=${VON}&end_date=${BIS}&timeformat=unixtime`)).hourly;
     f.time.forEach((t, k) => { const h = t / 3600, a = (h - 1) * H; if (elev(a + 900e3, x.lat, x.lon) < 6 || elev(a + 2700e3, x.lat, x.lon) < 6 || !O.has(h)) return; const d = Math.floor((h - .5) / 24), m = {};
       for (const L of LS) { const w = IDS.map(id => f[v(L) + '_' + id]?.[k]).map(z => nn(z) ? z / 3600 : null), g = w.filter(nn); if (g.length >= 6 && nn(w[0])) m[L] = {icon: w[0], alle: avg(g)}; }
