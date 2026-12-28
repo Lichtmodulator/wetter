@@ -4,9 +4,9 @@
 <style>body{font:15px/1.5 system-ui,sans-serif;margin:16px;max-width:900px}pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:#f3f4f6;padding:10px;border-radius:8px}</style></head>
 <body><h1>Lernseite Sonne</h1>
 <p>Vergleicht die Vorhersagen der letzten 86 Tage mit den Messungen der DWD-Stationen, eicht daraus die Sonnen-Prozente und testet jede Eichung blind. Quellen: Open-Meteo, DWD über Bright Sky. Dauert etwa 1–3 Minuten.</p>
-<p id="st">Start …</p><h2>Werte (lernen/werte.json)</h2><pre id="w">–</pre><p id="ps">–</p><h2>Kurzfrist und Satellit</h2><pre id="k">–</pre><h2>Lernort</h2><pre id="l">–</pre><h2>Bericht</h2><pre id="b">–</pre>
+<p id="st">Start …</p><h2>Werte (lernen/werte.json)</h2><pre id="w">–</pre><p id="ps">–</p><h2>Kurzfrist und Satellit</h2><pre id="k">–</pre><h2>Strahlung: ohne → mit</h2><pre id="r">–</pre><h2>Lernort</h2><pre id="l">–</pre><h2>Bericht</h2><pre id="b">–</pre>
 <script type="module">
-import {laden, rechnen} from './kern.js?v=4';
+import {laden, rechnen, vergleich} from './kern.js?v=5';
 const $ = i => document.getElementById(i), sag = t => { $('st').textContent = t; }, warte = ms => new Promise(r => setTimeout(r, ms)), tag = new Date().toISOString().slice(0, 10);
 let C = null; try { for (const k of await caches.keys()) if (k.startsWith('lernen-') && k !== 'lernen-' + tag) await caches.delete(k); C = await caches.open('lernen-' + tag); } catch (e) {}
 async function J(u, max = 5) {
@@ -19,8 +19,10 @@ try {
   const now = Date.now(), D = await laden({J, now, log: sag}); sag('Rechne …'); await warte(50);
   const {werte, bericht} = rechnen(D), tgl = rechnen(D, {takt: 1}).bericht.test, k = bericht.test;
   bericht.taeglich_statt_woechentlich = Object.fromEntries(Object.keys(k.chance).map(L => [L, {brier_woechentlich: k.chance[L].neu.brier, brier_taeglich: tgl.chance[L].neu.brier}]));
-  const w = JSON.stringify({stand: tag, region: {lat: 51.1, lon: 7.0, km: 220}, stationen: D.st.map(x => x.name), test: {von: bericht.zeitraum_test[0], bis: bericht.zeitraum_test[1], brier: Object.fromEntries(Object.entries(k.chance).map(([L, v]) => [L, [v.bisher.brier, v.neu.brier]])), kurz_min: Object.fromEntries(Object.entries(k.kurz).map(([h, v]) => [h, v.fehler_min]))}, ...werte});
+  const M = rechnen(D, {mit: true}), V = vergleich(k, M.bericht.test), an = V.an; bericht.strahlung = {vergleich: V, test: {chance: M.bericht.test.chance, tagesstunden: M.bericht.test.tagesstunden, kurz_tageszeit: M.bericht.test.kurz_tageszeit}};
+  const T = an ? M.bericht.test : k; // der Testteil beschreibt die Rechnung, die die App wirklich benutzt
+  const w = JSON.stringify({stand: tag, region: {lat: 51.1, lon: 7.0, km: 220}, stationen: D.st.map(x => x.name), test: {von: bericht.zeitraum_test[0], bis: bericht.zeitraum_test[1], brier: Object.fromEntries(Object.entries(T.chance).map(([L, v]) => [L, [v.bisher.brier, v.neu.brier]])), kurz_min: Object.fromEntries(Object.entries(T.kurz).map(([h, v]) => [h, v.fehler_min]))}, ...werte, mit: {an, vergleich: {chance: V.chance, stunden: V.stunden, kurz: V.kurz}, ...M.werte}});
   const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(w)))].map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 16);
-  $('w').textContent = w; $('ps').textContent = 'Prüfsumme ' + h; $('k').textContent = JSON.stringify({kurz: Object.fromEntries(Object.entries(k.kurz).map(([a, v]) => [a, {fehler_min: v.fehler_min, brier: [v.ohne.brier, v.mit.brier], fehlalarm: [v.ohne.fehlalarm, v.mit.fehlalarm], erkannt: [v.ohne.erkannt, v.mit.erkannt]}])), tageszeit: [k.kurz_tageszeit.ohne.brier, k.kurz_tageszeit.mit.brier], satellit: bericht.satellit_gegen_station}); $('l').textContent = JSON.stringify(k.lernort); $('b').textContent = JSON.stringify(bericht); sag('FERTIG');
+  $('w').textContent = w; $('ps').textContent = 'Prüfsumme ' + h; $('k').textContent = JSON.stringify({kurz: Object.fromEntries(Object.entries(k.kurz).map(([a, v]) => [a, {fehler_min: v.fehler_min, brier: [v.ohne.brier, v.mit.brier], fehlalarm: [v.ohne.fehlalarm, v.mit.fehlalarm], erkannt: [v.ohne.erkannt, v.mit.erkannt]}])), tageszeit: [k.kurz_tageszeit.ohne.brier, k.kurz_tageszeit.mit.brier], satellit: bericht.satellit_gegen_station}); $('r').textContent = JSON.stringify(V); $('l').textContent = JSON.stringify(k.lernort); $('b').textContent = JSON.stringify(bericht); sag('FERTIG');
 } catch (e) { sag('FEHLER: ' + e.message); }
 </script></body></html>
