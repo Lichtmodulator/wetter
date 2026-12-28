@@ -1334,7 +1334,7 @@ function radarPixel(p) { // Lage im Radarbild (schiefes Viereck, wie beim Zeichn
 }
 function wkNass(k, i) { // Regen im Radarbild i nach Regel 14; am gewählten Ort dieselbe Entscheidung wie auf „Jetzt“
   const p = S.wk.P[k], R = S.radar, f = R.frames[i]; if (p.hier) { const q = S.nc?.pts.find(x => x.ms === f.ms); if (q) return {mmh: q.mmh, wet: q.wet}; }
-  if (R.px?.key !== S.wk.key) R.px = {key: S.wk.key, a: S.wk.P.map(radarPixel)}; const o = R.px.a[k]; if (o < 0) return null; const v = j => (R.frames[j]?.data[o] || 0) * .12, m = v(i); return {mmh: m, wet: m >= .2 || (i >= 2 && m >= .1 && v(i - 1) >= .1 && v(i - 2) >= .1)};
+  if (R.px?.P !== S.wk.P) R.px = {P: S.wk.P, a: S.wk.P.map(radarPixel)}; const o = R.px.a[k]; if (o < 0) return null; const v = j => (R.frames[j]?.data[o] || 0) * .12, m = v(i); return {mmh: m, wet: m >= .2 || (i >= 2 && m >= .1 && v(i - 1) >= .1 && v(i - 2) >= .1)};
 }
 // ---- Farbflächen: weiches Mittel der Punkte (etwa 25 km), zum Rand auslaufend ----
 const WKB = 64, WKH = 76, SFARBE = [[0, [122, 134, 152, 120]], [.2, [168, 174, 182, 95]], [.35, [232, 208, 130, 105]], [.5, [255, 206, 60, 135]], [1, [255, 180, 0, 185]]], RFARBE = [[.25, [140, 200, 252, 0]], [.4, [116, 192, 252, 130]], [.65, [51, 154, 240, 185]], [1, [24, 100, 200, 225]]];
@@ -1363,7 +1363,7 @@ function wkZeigen() { // Film neu aufbauen; wer auf „jetzt“ stand, bleibt au
   if (!map || rMode !== 'radar') return; if (!wkDaten()) S.wk = wkNur(); const alt = film[rIdx], jetzt = !alt || rIdx === filmJetzt(); film = wkFilm(); $('#rSlider').max = Math.max(0, film.length - 1); if (!film.length) { wkBalken(); wkInfo(); return; }
   const i = jetzt ? -1 : film.findIndex(f => alt.h ? f.h === alt.h : f.r != null && f.ms === alt.ms); wkBalken(); showFrame(i >= 0 ? i : filmJetzt());
 }
-function wkFrisch() { if (S.wk) { S.wk.bild.clear(); S.wk.tag.clear(); } if (view() === 'radar') wkZeigen(); }
+function wkFrisch() { if (S.wk) { S.wk.bild.clear(); S.wk.tag.clear(); } if (view() === 'radar') { wkZeigen(); radarSrc(); } }
 const filmTag = f => f.h ? f.dk : dayKey(f.ms), tagN = dk => { const n = Math.round((Date.parse(dk) - Date.parse(dayKey(Date.now()))) / 864e5); return n === 0 ? 'Heute' : n === 1 ? 'Morgen' : wdS(Date.parse(dk + 'T12:00:00Z')); };
 const hSp = h => { const m = slotMeta(h); return `${m.sh}–${m.sh + 1} Uhr`; };
 function wkPunkt(k, f) { // alles für Punkt k im Bild f: s Sonnenanteil, r Regen, kind Symbol (null = nur Name)
@@ -1961,7 +1961,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-28-20';
+const APP_V = '2026-12-28-21';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
