@@ -1,0 +1,146 @@
+<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><title>Wetterkarte (Probe) – Sucrow Wetter</title>
+<link rel="stylesheet" href="lib/leaflet.css"><script src="lib/leaflet.js"></script>
+<style>
+@font-face{font-family:Inter;font-style:normal;font-weight:400;font-display:swap;src:url(fonts/inter-latin-400-normal.woff2) format('woff2')}
+@font-face{font-family:Inter;font-style:normal;font-weight:500;font-display:swap;src:url(fonts/inter-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:Inter;font-style:normal;font-weight:600;font-display:swap;src:url(fonts/inter-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:Inter;font-style:normal;font-weight:700;font-display:swap;src:url(fonts/inter-latin-700-normal.woff2) format('woff2')}
+@font-face{font-family:Inter;font-style:normal;font-weight:800;font-display:swap;src:url(fonts/inter-latin-800-normal.woff2) format('woff2')}
+:root{color-scheme:light dark;--bg:#fff;--card:#f2f5f9;--card2:#e8edf4;--ink:#0f1b2d;--mut:#5a6a7e;--line:#e1e7ef;--sky:#1663d6;--sun:#ffb000;--rain:#1c7ed6;--ok:#2b9348;--warn:#e8890c;--bad:#d62828;--cloud:#c3cedc;--cloud2:#8796ab}
+@media (prefers-color-scheme:dark){:root{--bg:#0a1020;--card:#121b2d;--card2:#1a253b;--ink:#e8eef7;--mut:#94a4b9;--line:#223049;--sky:#5b9dff;--cloud:#a7b5c8;--cloud2:#6b7b92}}
+
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Inter,system-ui,sans-serif;padding:14px 14px 40px;max-width:640px;margin:auto}
+h1{font-size:22px;margin:0}.mut,.src{color:var(--mut);font-size:13px}.src{margin-top:10px;line-height:1.45}
+#map{height:62vh;min-height:380px;border-radius:16px;margin-top:10px;background:var(--card2);z-index:0}
+.leaflet-container{font:inherit}.osm-light{filter:grayscale(.9) brightness(1.05) contrast(.85)}.osm-dark{filter:invert(1) hue-rotate(180deg) grayscale(.9) brightness(.8) contrast(.9)}
+.chips{display:flex;gap:6px;margin-top:10px;overflow-x:auto}.chip{flex:1 0 auto;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:14px;font-weight:600;border-radius:12px;padding:9px 10px;min-height:44px;cursor:pointer}.chip[aria-pressed=true]{background:var(--sky);border-color:var(--sky);color:#fff}
+.ort{position:absolute;transform:translate(-50%,-50%);text-align:center;white-space:nowrap;background:color-mix(in srgb,var(--bg) 82%,transparent);border-radius:11px;padding:1px 5px 3px;box-shadow:0 1px 4px rgba(0,0,0,.22);line-height:1.05}
+.ort svg{display:block;margin:0 auto -3px}.ort b{font-size:14px;color:#a87400}.ort small{display:block;font-size:10px;font-weight:600;color:var(--ink);margin-top:1px}.ort i{font-style:normal;font-size:11px;font-weight:700;color:var(--rain);margin-left:3px}
+@media (prefers-color-scheme:dark){.ort b{color:#ffc94d}}.leaflet-control-attribution{font-size:10px}.ort.top{outline:2.5px solid #f5b400}
+table{width:100%;border-collapse:collapse;margin-top:4px;font-size:15px}td{padding:7px 4px;border-bottom:1px solid var(--line)}td:nth-child(n+3){text-align:right;font-weight:700}.s{color:#a87400}.r{color:var(--rain)}
+@media (prefers-color-scheme:dark){.s{color:#ffc94d}}
+.zt{display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:17px}.zt span{font-size:12px;font-weight:700;color:#fff;border-radius:99px;padding:3px 10px;background:var(--ok)}.zt span.v{background:var(--warn)}.zr{display:flex;gap:10px;align-items:center;margin-top:6px}.zr input{flex:1;height:44px;accent-color:var(--sky)}#zPlay{width:48px;height:44px;border:0;border-radius:12px;background:var(--card);color:var(--ink);font-size:16px;cursor:pointer}.ort.dk b{color:var(--mut);font-weight:600;font-size:12px}
+.card{background:var(--card);border-radius:16px;padding:12px 14px;margin-top:12px}h2{font-size:17px;margin:0}
+</style></head><body>
+<h1>Wetterkarte <span class="mut">Probe</span></h1><div class="mut" id="sub">Lädt …</div>
+<div class="chips" id="tage"></div><div class="chips" id="teile"></div>
+<div id="map"></div>
+<div id="zeit" hidden><div class="zt"><b id="zUhr">–</b><span id="zArt"></span></div><div class="zr"><button id="zPlay" aria-label="Abspielen">▶</button><input type="range" id="zReg" min="0" max="0" value="0" aria-label="Zeitpunkt"></div></div>
+<div class="card" id="liste"></div>
+<div class="src"><b>Jetzt:</b> Regen aus dem DWD-Radar (1 km, alle 5 Min., Vorhersage bis +2 Std.), Sonne je Ort laut Satellit (alle 10 Min., etwas verzögert). <b>Kommende Tage:</b> Chance auf mindestens die halbe Zeit Sonne im Fotolicht, geeicht an DWD-Stationen – dieselbe Rechnung wie in der App. Regen steht in der Probe nur als Symbol, weil hier die Regen-Korrektur der App noch fehlt. Farbfläche: grau = trüb, gelb = sonnig, zwischen den Orten nur überblendet.<br>Daten: Deutscher Wetterdienst (über Bright Sky), Open-Meteo (CC BY 4.0) · Karte © OpenStreetMap-Mitwirkende · ohne Gewähr. Dies ist eine Probeseite.</div>
+<script type="module">
+import {IDS, elev} from './lernen/kern.js';
+const CLOUD = 'M17 50h30a11 11 0 0 0 1.2-21.9A15 15 0 0 0 19.3 25 12.5 12.5 0 0 0 17 50z';
+function icon(kind, s = 40) {
+  const sun = (cx, cy, r) => `<g fill="#ffb000"><circle cx="${cx}" cy="${cy}" r="${r}"/>${[0,45,90,135,180,225,270,315].map(a => { const ra = a * Math.PI / 180; return `<rect x="${cx - 2}" y="${cy - r - 9}" width="4" height="6" rx="2" transform="rotate(${a} ${cx} ${cy})"/>`; }).join('')}</g>`;
+  const moon = (cx, cy, r) => `<path fill="#c8d3f5" d="M${cx + r * .35} ${cy - r}a${r} ${r} 0 1 0 ${r * .65} ${r * 1.55}A${r * .8} ${r * .8} 0 0 1 ${cx + r * .35} ${cy - r}z"/>`;
+  const cloud = (f = 'var(--cloud)', tr = '') => `<path fill="${f}" ${tr} d="${CLOUD}"/>`;
+  const drops = (n, col = '#1c7ed6') => [20, 31, 42].slice(0, n).map(x => `<path stroke="${col}" stroke-width="3.5" stroke-linecap="round" d="M${x + 2} 54l-3 7"/>`).join('');
+  let b = '';
+  switch (kind) {
+    case 'clear': b = sun(32, 32, 12); break;
+    case 'clear-n': b = moon(30, 32, 15); break;
+    case 'partly': b = sun(24, 24, 10) + cloud('var(--cloud)', 'transform="translate(6 6) scale(.9)"'); break;
+    case 'partly-n': b = moon(22, 22, 11) + cloud('var(--cloud)', 'transform="translate(6 6) scale(.9)"'); break;
+    case 'cloudy': b = cloud('var(--cloud2)', 'transform="translate(-6 -8) scale(.8)"') + cloud(); break;
+    case 'overcast': b = cloud('var(--cloud2)', 'transform="translate(-4 -6) scale(.85)"') + cloud('#8e9bb0'); break;
+    case 'drizzle': b = cloud('#8e9bb0', 'transform="translate(0 -6)"') + [22, 32, 42].map(x => `<circle cx="${x}" cy="56" r="2.4" fill="#1c7ed6"/>`).join(''); break;
+    case 'rain': b = cloud('#7d8aa0', 'transform="translate(0 -6)"') + drops(3); break;
+    case 'showers': b = sun(22, 20, 9) + cloud('#8e9bb0', 'transform="translate(4 -4) scale(.92)"') + drops(2); break;
+    case 'snow': b = cloud('#9aa7bb', 'transform="translate(0 -6)"') + [22, 32, 42].map(x => `<text x="${x}" y="61" font-size="12" text-anchor="middle" fill="#4dabf7">✱</text>`).join(''); break;
+    case 'sleet': b = cloud('#8e9bb0', 'transform="translate(0 -6)"') + drops(1) + `<text x="38" y="61" font-size="12" text-anchor="middle" fill="#4dabf7">✱</text>`; break;
+    case 'thunder': b = cloud('#5c667a', 'transform="translate(0 -8)"') + `<path fill="#ffd43b" d="M33 40h-7l-4 12h6l-3 10 11-14h-7l4-8z"/>`; break;
+    case 'fog': b = cloud('var(--cloud)', 'transform="translate(0 -10)"') + [44, 51, 58].map((y, i) => `<rect x="${12 + i * 3}" y="${y}" width="${40 - i * 6}" height="3.5" rx="1.75" fill="var(--cloud2)"/>`).join(''); break;
+    default: b = cloud();
+  }
+  return `<svg width="${s}" height="${s}" viewBox="0 0 64 64" aria-hidden="true">${b}</svg>`;
+}
+
+const $ = q => document.querySelector(q), H = 3600e3, nn = v => v !== null && v !== undefined && Number.isFinite(v), avg = a => a.reduce((p, q) => p + q, 0) / a.length, sig = z => 1 / (1 + Math.exp(-z));
+const ORTE = [['Düsseldorf', 51.23, 6.78], ['Köln', 50.94, 6.96], ['Bonn', 50.73, 7.1], ['Aachen', 50.78, 6.08], ['M’gladbach', 51.19, 6.44], ['Essen', 51.45, 7.01], ['Wesel', 51.66, 6.62], ['Kleve', 51.79, 6.14], ['Münster', 51.96, 7.63], ['Dortmund', 51.51, 7.47], ['Hagen', 51.3, 7.6], ['Gummersbach', 51.03, 7.56], ['Siegen', 50.87, 8.02], ['Koblenz', 50.36, 7.59], ['Prüm', 50.21, 6.42], ['Euskirchen', 50.66, 6.79], ['Arnsberg', 51.4, 8.06], ['Paderborn', 51.72, 8.75], ['Bielefeld', 52.02, 8.53]];
+const fB = o => new Intl.DateTimeFormat('de-DE', {timeZone: 'Europe/Berlin', ...o}), hB = ms => +new Intl.DateTimeFormat('en-GB', {timeZone: 'Europe/Berlin', hour: '2-digit', hourCycle: 'h23'}).format(ms), tagB = ms => new Intl.DateTimeFormat('en-CA', {timeZone: 'Europe/Berlin'}).format(ms);
+const heute = tagB(Date.now()), TAGE = [0, 1, 2, 3].map(L => { const ms = Date.parse(heute + 'T11:00:00Z') + L * 864e5; return {L, dk: tagB(ms), name: L === 0 ? 'Heute' : L === 1 ? 'Morgen' : fB({weekday: 'short'}).format(ms) + ' ' + fB({day: 'numeric', month: 'numeric'}).format(ms)}; });
+const TEILE = [['ganzes Fotolicht', 0, 24], ['vormittags', 0, 12], ['nachmittags', 12, 24]];
+let L0 = -1, T0 = 0, W = [], C = null, markers = [];
+const dark = matchMedia('(prefers-color-scheme: dark)').matches, map = L.map('map', {zoomControl: false}).setView([51.17, 7.0], 8);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {minZoom: 7, maxZoom: 10, className: dark ? 'osm-dark' : 'osm-light', attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'}).addTo(map); map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+const Flaeche = L.Layer.extend({onAdd(m) { this.m = m; this.c = L.DomUtil.create('canvas', 'leaflet-zoom-hide'); this.c.style.pointerEvents = 'none'; m.getPanes().overlayPane.appendChild(this.c); m.on('moveend zoomend resize', this.neu, this); this.neu(); }, neu() { const s = this.m.getSize(); L.DomUtil.setPosition(this.c, this.m.containerPointToLayerPoint([0, 0])); this.c.width = Math.ceil(s.x / 6); this.c.height = Math.ceil(s.y / 6); this.c.style.width = s.x + 'px'; this.c.style.height = s.y + 'px'; this.malen(); },
+  malen() { const c = this.c; if (!c) return; if (!c.width || !c.height) return; if (!this.p) { c.getContext('2d').clearRect(0, 0, c.width, c.height); return; } const x = c.getContext('2d'), im = x.createImageData(c.width, c.height), P = this.p.map(q => { const a = this.m.latLngToContainerPoint([q[0], q[1]]); return [a.x / 6, a.y / 6, q[2]]; });
+    for (let j = 0; j < c.height; j++) for (let i = 0; i < c.width; i++) { let s = 0, w = 0; for (const [a, b, v] of P) { const g = 1 / ((a - i) ** 2 + (b - j) ** 2 + 9) ** 1.5; s += g * v; w += g; } const v = s / w, o = (j * c.width + i) * 4, k = Math.min(1, v / .7); im.data[o] = 128 + k * 127; im.data[o + 1] = 138 + k * 58; im.data[o + 2] = 155 - k * 155; im.data[o + 3] = 105 + k * 35; } x.putImageData(im, 0, 0); }});
+const flaeche = new Flaeche(); flaeche.addTo(map);
+// ---- Jetzt: Regenradar als Bild, Sonne je Ort vom Satelliten ----
+async function inflate(b64) {
+  const bin = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+  if ('DecompressionStream' in window) {
+    const buf = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer();
+    return new Uint16Array(buf);
+  }
+  if (!window.pako) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'lib/pako.min.js'; s.onload = ok; s.onerror = no; document.head.append(s); });
+  return new Uint16Array(window.pako.inflate(bin).buffer);
+}
+async function decodeRadar(d) {
+  if (!d?.radar?.length) return null;
+  // Bright Sky gibt bbox inklusive Rand an (z. B. 417..717 = 301 Zeilen). Größe deshalb immer gegen die Datenlänge prüfen –
+  // eine falsche Breite verschiebt jede Zeile und macht aus dem Regen schräge Streifen (Fehler bis 21.12.2026).
+  let H = d.bbox[2] - d.bbox[0] + 1, W = d.bbox[3] - d.bbox[1] + 1;
+  const frames = await Promise.all(d.radar.map(async r => {
+    const st = Date.parse(r.source.split('::')[2] || r.timestamp), ms = Date.parse(r.timestamp);
+    return {ms, src: st, fc: ms > st + 60e3, data: await inflate(r.precipitation_5)};
+  }));
+  const len = frames[0].data.length;
+  if (W * H !== len) { const q = Math.round(Math.sqrt(len)); if (q * q === len) W = H = q; else throw new Error(`Radar-Raster passt nicht: ${len} Werte für ${W}×${H}`); }
+  if (frames.some(f => f.data.length !== len)) throw new Error('Radar-Bilder unterschiedlich groß');
+  return {W, H, frames, geo: d.geometry?.coordinates, pos: d.latlon_position};
+}
+const RCOL = [[.1, [165, 216, 255, 140]], [.5, [116, 192, 252, 180]], [1, [51, 154, 240, 200]], [2, [28, 126, 214, 215]], [4, [64, 192, 87, 225]], [7, [250, 176, 5, 235]], [12, [253, 126, 20, 240]], [20, [240, 62, 62, 245]], [40, [190, 75, 219, 250]]];
+function rcol(mmh) { let c = null; for (const [th, col] of RCOL) if (mmh >= th) c = col; return c; }
+
+const Bild = L.Layer.extend({onAdd(m) { this.m = m; this.c = L.DomUtil.create('canvas', 'leaflet-zoom-hide'); this.c.style.pointerEvents = 'none'; m.getPanes().overlayPane.appendChild(this.c); m.on('moveend zoomend resize', this.neu, this); this.neu(); }, neu() { const s = this.m.getSize(), d = Math.min(2, devicePixelRatio || 1); L.DomUtil.setPosition(this.c, this.m.containerPointToLayerPoint([0, 0])); this.c.width = s.x * d; this.c.height = s.y * d; this.c.style.width = s.x + 'px'; this.c.style.height = s.y + 'px'; this.malen(); },
+  malen() { const c = this.c; if (!c || !c.width) return; const x = c.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, c.width, c.height); if (!this.img) return; const d = c.width / this.m.getSize().x, G = this.geo, P = q => this.m.latLngToContainerPoint([q[1], q[0]]), a = P(G[0]), b = P(G[1]), e = P(G[3]), w = this.img.width, h = this.img.height; x.setTransform(d * (e.x - a.x) / w, d * (e.y - a.y) / w, d * (b.x - a.x) / h, d * (b.y - a.y) / h, d * a.x, d * a.y); x.imageSmoothingEnabled = true; x.drawImage(this.img, 0, 0); }});
+const radarBild = new Bild(); radarBild.addTo(map);
+let R = null, SAT = null, ri = 0, uhr = null; const bilder = [];
+function bild(i) { if (bilder[i]) return bilder[i]; const f = R.frames[i], c = document.createElement('canvas'); c.width = R.W; c.height = R.H; const x = c.getContext('2d'), im = x.createImageData(R.W, R.H); for (let k = 0; k < f.data.length; k++) { const q = rcol(f.data[k] * .12); if (q) im.data.set(q, k * 4); } x.putImageData(im, 0, 0); return bilder[i] = c; }
+function regenAm(o, i) { const G = R.geo, P = q => map.project([q[1], q[0]], 8), a = P(G[0]), b = P(G[1]), e = P(G[3]), t = map.project([o.la, o.lo], 8), ux = e.x - a.x, uy = e.y - a.y, vx = b.x - a.x, vy = b.y - a.y, D = ux * vy - uy * vx, X = Math.floor(((t.x - a.x) * vy - (t.y - a.y) * vx) / D * R.W), Y = Math.floor((ux * (t.y - a.y) - uy * (t.x - a.x)) / D * R.H); return X >= 0 && Y >= 0 && X < R.W && Y < R.H ? R.frames[i].data[Y * R.W + X] * .12 : null; }
+function sonneAm(k) { const v = SAT?.[k]; return !v || Date.now() - v.at > 75 * 60e3 || elev(v.at - 9e5, ORTE[k][1], ORTE[k][2]) < 1 ? null : v.anteil; }
+function jetzt() {
+  flaeche.p = null; flaeche.neu(); $('#teile').innerHTML = ''; $('#zeit').hidden = !R; if (!R) { $('#liste').innerHTML = '<h2>Radar lädt …</h2>'; radarBild.img = null; radarBild.neu(); return; }
+  const f = R.frames[ri], min = Math.round((f.ms - Date.now()) / 6e4); radarBild.img = bild(ri); radarBild.geo = R.geo; radarBild.malen(); $('#zReg').max = R.frames.length - 1; $('#zReg').value = ri;
+  $('#zUhr').textContent = fB({hour: '2-digit', minute: '2-digit'}).format(f.ms) + ' Uhr'; $('#zArt').textContent = f.fc ? (min > 0 ? `Vorhersage +${min} Min.` : 'Vorhersage') : min > -8 ? 'gemessen, aktuell' : `gemessen, vor ${-min} Min.`; $('#zArt').className = f.fc ? 'v' : '';
+  markers.forEach(m => m.remove()); markers = []; const A = ORTE.map(([n, la, lo], k) => ({n, la, lo, s: sonneAm(k), r: regenAm({la, lo}, ri)}));
+  A.forEach(o => { const nass = nn(o.r) && o.r >= .2, a = nass ? (nn(o.s) && o.s >= .2 ? 'showers' : 'rain') : !nn(o.s) ? null : o.s >= .65 ? 'clear' : o.s >= .2 ? 'partly' : 'cloudy'; markers.push(L.marker([o.la, o.lo], {icon: L.divIcon({className: '', iconSize: [0, 0], html: `<div class="ort${a ? '' : ' dk'}">${a ? icon(a, 26) : ''}<small>${o.n}</small></div>`}), interactive: false}).addTo(map)); });
+  const nass = A.filter(o => o.r >= .2), so = A.filter(o => o.s >= .65), hell = A.some(o => nn(o.s)), at = SAT ? Math.max(...SAT.filter(Boolean).map(v => v.at)) : null;
+  $('#sub').textContent = 'Regen vom Radar, Sonne vom Satelliten';
+  $('#liste').innerHTML = `<h2>${nass.length ? `Regen an ${nass.length} von ${A.length} Orten` : 'An keinem der Orte Regen'}</h2><div class="mut">${nass.map(o => o.n).join(', ')}</div><h2 style="margin-top:10px">${hell ? (so.length ? `Sonne an ${so.length} von ${A.length} Orten` : 'An keinem der Orte Sonne') : 'Sonne: noch oder schon dunkel'}</h2><div class="mut">${hell ? `${so.map(o => o.n).join(', ')}${so.length ? ' · ' : ''}laut Satellit, Stand ${fB({hour: '2-digit', minute: '2-digit'}).format(at)} Uhr` : 'Der Satellit sieht erst bei Tageslicht, wo die Sonne scheint.'}</div>`;
+}
+$('#zReg').addEventListener('input', e => { ri = +e.target.value; jetzt(); });
+$('#zPlay').addEventListener('click', () => { if (uhr) { clearInterval(uhr); uhr = null; $('#zPlay').textContent = '▶'; return; } $('#zPlay').textContent = '❚❚'; uhr = setInterval(() => { if (L0 >= 0 || !R) return; ri = (ri + 1) % R.frames.length; jetzt(); }, 450); });
+function wert(o, L, a, b) {
+  const dk = TAGE[L].dk, sl = o.slots.filter(q => q.dk === dk && q.sh >= a && q.sh < b && (L > 0 || q.h * H > Date.now())); if (!sl.length) return null;
+  const m = sl.map(q => q.roh); if (m.some(v => !nn(v))) return null; const c = C.chance[L], p = sig(c[0] + c[1] * avg(m)), rr = IDS.map((_, j) => { const v = sl.map(q => q.pr[j]); return v.every(nn) ? v.reduce((x, y) => x + y, 0) : null; }).filter(nn), r = rr.length ? rr.filter(v => v >= .5).length / rr.length : null;
+  return {p, r, von: Math.min(...sl.map(q => q.sh)), bis: Math.max(...sl.map(q => q.sh)) + 1};
+}
+const art = w => w.r >= .3 && w.p >= .2 ? 'showers' : w.r >= .5 ? 'rain' : w.r >= .3 ? 'drizzle' : w.p >= .55 ? 'clear' : w.p >= .2 ? 'partly' : 'cloudy';
+function zeigen() {
+  $('#tage').innerHTML = `<button class="chip" data-t="-1" aria-pressed="${L0 < 0}">Jetzt</button>` + TAGE.map((t, i) => `<button class="chip" data-t="${i}" aria-pressed="${i === L0}">${t.name}</button>`).join('');
+  if (L0 < 0) return jetzt(); $('#zeit').hidden = true; radarBild.img = null; radarBild.neu(); if (!W.length) { $('#liste').innerHTML = `<h2>${window.fehler || 'Lädt …'}</h2>`; markers.forEach(m => m.remove()); markers = []; return; } $('#teile').innerHTML = TEILE.map((t, i) => `<button class="chip" data-s="${i}" aria-pressed="${i === T0}">${t[0]}</button>`).join('');
+  markers.forEach(m => m.remove()); markers = []; const A = W.map(o => ({...o, w: wert(o, L0, TEILE[T0][1], TEILE[T0][2])})).filter(o => o.w).sort((a, b) => b.w.p - a.w.p);
+  if (!A.length) { $('#liste').innerHTML = '<h2>Kein Fotolicht mehr in diesem Zeitraum</h2>'; flaeche.p = null; flaeche.neu(); return; }
+  const lohnt = A[0].w.p >= .25; flaeche.p = A.map(o => [o.la, o.lo, o.w.p]); flaeche.neu();
+  A.forEach((o, i) => { markers.push(L.marker([o.la, o.lo], {icon: L.divIcon({className: '', iconSize: [0, 0], html: `<div class="ort${lohnt && i < 3 ? ' top' : ''}">${icon(art(o.w), 26)}<b>${Math.round(o.w.p * 100)}%</b><small>${o.n}</small></div>`}), interactive: false, zIndexOffset: Math.round(o.w.p * 100)}).addTo(map)); });
+  const u = A[0].w, sp = A[0].w.p - A.at(-1).w.p;
+  $('#sub').textContent = `${TAGE[L0].name}, ${u.von}–${u.bis} Uhr · Stand ${fB({hour: '2-digit', minute: '2-digit'}).format(Date.now())} Uhr`;
+  $('#liste').innerHTML = `<h2>${lohnt ? 'Hier ist die Chance am größten' : 'Nirgends lohnt sich ein Sonnen-Shooting'}</h2><div class="mut">${sp < .15 ? 'Zwischen den Orten gibt es keinen klaren Unterschied.' : 'Unterschied zwischen den Orten: ' + Math.round(sp * 100) + ' Punkte.'}</div><table>${A.slice(0, 5).map(o => `<tr><td>${icon(art(o.w), 28)}</td><td>${o.n}</td><td class="s">☀ ${Math.round(o.w.p * 100)} %</td></tr>`).join('')}</table>`;
+}
+document.addEventListener('click', e => { const t = e.target.closest('.chip'); if (!t) return; if (t.dataset.t) L0 = +t.dataset.t; if (t.dataset.s) T0 = +t.dataset.s; zeigen(); });
+const HIER = (() => { try { return JSON.parse(localStorage.getItem('wx.loc')); } catch (e) { return null; } })() || {name: 'Düsseldorf', lat: 51.23, lon: 6.78};
+L.circleMarker([HIER.lat, HIER.lon], {radius: 6, color: '#fff', weight: 3, fillColor: '#d62828', fillOpacity: 1}).addTo(map);
+zeigen();
+const holen = async u => { const r = await fetch(u), j = await r.json(); if (!r.ok) throw new Error(j.reason || r.status); return j; }, iso = ms => encodeURIComponent(new Date(ms).toISOString().slice(0, 16) + '+00:00'), n0 = Date.now();
+holen(`https://api.brightsky.dev/radar?lat=51.17&lon=7.0&distance=150000&date=${iso(n0 - 36e5)}&last_date=${iso(n0 + 125 * 6e4)}`).then(decodeRadar).then(d => { R = d; ri = 0; d.frames.forEach((f, i) => { if (!f.fc && f.ms <= Date.now() + 15e4) ri = i; }); if (L0 < 0) zeigen(); window.radarDa = true; }).catch(e => { $('#liste').innerHTML = `<h2>Radar gerade nicht erreichbar</h2><div class="mut">${e.message}</div>`; });
+holen(`https://satellite-api.open-meteo.com/v1/archive?latitude=${ORTE.map(o => o[1]).join(',')}&longitude=${ORTE.map(o => o[2]).join(',')}&hourly=sunshine_duration&models=satellite_radiation_seamless&temporal_resolution=native&start_date=${new Date(n0).toISOString().slice(0, 10)}&end_date=${new Date(n0).toISOString().slice(0, 10)}&timeformat=unixtime`).then(j => { SAT = j.map(d => { const T = d.hourly.time, V = d.hourly.sunshine_duration, a = T.map((t, i) => [t * 1000, V[i]]).filter(q => nn(q[1]) && q[0] <= Date.now()).slice(-3); return a.length === 3 ? {at: a[2][0], anteil: avg(a.map(q => Math.min(1, q[1] / 600)))} : null; }); if (L0 < 0) zeigen(); window.satDa = true; }).catch(e => console.warn('Satellit', e.message));
+(async () => { try {
+  C = await (await fetch('lernen/werte.json')).json();
+  const j = await holen(`https://api.open-meteo.com/v1/forecast?latitude=${ORTE.map(o => o[1]).join(',')}&longitude=${ORTE.map(o => o[2]).join(',')}&hourly=sunshine_duration,precipitation&models=${IDS.join(',')}&forecast_days=5&timezone=UTC&timeformat=unixtime`);
+  W = j.map((d, k) => { const [n, la, lo] = ORTE[k], slots = []; d.hourly.time.forEach((t, i) => { const h = t / 3600, a = (h - 1) * H; if (elev(a + 900e3, la, lo) < 6 || elev(a + 2700e3, la, lo) < 6) return; const s = IDS.map(m => d.hourly['sunshine_duration_' + m]?.[i]).filter(nn); slots.push({h, dk: tagB(a), sh: hB(a), roh: s.length >= 4 ? avg(s) / 3600 : null, pr: IDS.map(m => d.hourly['precipitation_' + m]?.[i])}); }); return {n, la, lo, slots}; });
+} catch (e) { window.fehler = 'Vorhersage gerade nicht erreichbar – bitte gleich noch einmal öffnen.'; } if (L0 >= 0) zeigen(); window.fertig = true; })();
+</script></body></html>
