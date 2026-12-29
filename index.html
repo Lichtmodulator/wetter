@@ -1246,19 +1246,25 @@ function nowcast(R) {
   // Geprüft 23.12.2026 an 229 DWD-Stationen (914 Fälle): 0,2 allein erkennt 3 von 80 Regenmeldungen, 0,1 allein hat 47 % Fehlalarme, 3 × 0,1 erkennt 29 von 80 bei 7 Fehlalarmen.
   // Stärke (29.12.2026, pruefung-regenjetzt.html, 866 DWD-Stationen, 26153 Fälle): unter 0,5 mm/h fallen meist nur einzelne Tropfen, messbar wird es selten (0,12: 11 %, 0,24: 35 %, 0,36–0,48: 44 %, 0,6–1: 63 %).
   // „Es regnet“ heißt es deshalb erst ab 0,5 mm/h im letzten echten Radarbild; eine Radar-Vorhersage allein genügt nicht (Meldung Alexander, 22:48 Uhr: angesagt, aber trocken).
+  // Dauer (29.12.2026, pruefung-schauer.html, 866 DWD-Stationen, 201 Fälle ab 0,5 mm/h): nur in einem Radarbild und dann vorbei → in 48 % messbarer Regen, ab dem zweiten Bild 79 %, ab dem vierten 94 %.
+  // Deshalb „Es regnet“ erst, wenn auch eins der beiden Bilder davor mind. 0,5 mm/h hatte; ein einzelnes Bild heißt „Kurzer Schauer möglich“ (22:50 Uhr: 2,5 mm/h im Radar, unten trocken).
   const RAIN = .2, FINE = .1, ECHT = .5;
   pts.forEach((p, i) => { p.wet = p.mmh >= RAIN || (i >= 2 && p.mmh >= FINE && pts[i - 1].mmh >= FINE && pts[i - 2].mmh >= FINE); });
   const now = Date.now(); let ci = -1, mi = -1; pts.forEach((p, i) => { if (p.ms <= now + 2.5 * 60e3) ci = i; if (!p.fc && p.ms <= now + 60e3) mi = i; }); if (ci < 0) ci = 0; if (mi < 0 || now - pts[mi].ms > 15 * 60e3) mi = ci;
-  const cur = pts[ci], mess = pts[mi], fut = pts.filter(p => p.ms > now), echt = mess.mmh >= ECHT && cur.mmh >= FINE, gleich = !echt && cur.mmh >= ECHT, ab = !echt && !gleich && mess.mmh >= ECHT, rain = echt || ab || cur.wet || (mess.wet && cur.mmh >= FINE);
+  const cur = pts[ci], mess = pts[mi], fut = pts.filter(p => p.ms > now), stark = i => (pts[i]?.mmh ?? 0) >= ECHT, allein = p => { const i = pts.indexOf(p); return !stark(i - 1) && !stark(i + 1); };
+  const lang = stark(mi) && (stark(mi - 1) || stark(mi - 2)), echt = lang && cur.mmh >= FINE, auf = !lang && (stark(mi) ? stark(mi + 1) : stark(ci) && !allein(cur)), kurzS = !lang && !auf && (stark(mi) || stark(ci)), ab = lang && !echt, rain = echt || auf || kurzS || ab || cur.wet || (mess.wet && cur.mmh >= FINE);
   const srcT = Math.max(...R.frames.map(f => f.src)), stop = fut.findIndex((p, i) => p.mmh < FINE && (fut[i + 1]?.mmh ?? 0) < FINE), ende = stop >= 0 ? `voraussichtlich bis ca. ${hm(fut[stop].ms)}` : 'hält mindestens die nächsten 2 Stunden an', max = Math.max(...fut.map(p => p.mmh));
   let msg, sub = '', since = null, soon = false;
   if (echt) {
     let k = mi; while (k > 0 && (pts[k - 1].mmh >= ECHT || (k > 1 && pts[k - 2].mmh >= ECHT))) k--;
     since = {ms: pts[k].ms, open: k === 0};
     msg = `Es regnet ${since.open ? 'seit über einer Stunde' : `seit ca. ${hm(since.ms)}`}`; sub = `aktuell ${intens(cur.mmh)} · ${ende}`;
-  } else if (gleich) {
-    let k = ci; while (k > mi + 1 && pts[k - 1].mmh >= ECHT) k--;
-    soon = true; msg = 'Regen zieht gerade auf'; sub = `laut Radar-Vorhersage ab ca. ${hm(pts[k].ms)} ${intens(Math.max(cur.mmh, max))} · ${ende}`;
+  } else if (auf) {
+    let k = stark(mi) ? mi : ci; while (k > mi + 1 && stark(k - 1)) k--;
+    soon = true; msg = 'Regen zieht gerade auf'; sub = `${pts[k].fc ? 'laut Radar-Vorhersage' : 'im Radar'} ab ca. ${hm(pts[k].ms)} ${intens(Math.max(pts[k].mmh, max))} · ${ende}`;
+  } else if (kurzS) {
+    const q = stark(mi) ? mess : cur, st = fut.find(p => p !== q && p.mmh >= ECHT && !allein(p)); soon = true; msg = 'Kurzer Schauer möglich';
+    sub = `${q.fc ? 'Radar-Vorhersage' : 'Radar'} ${hm(q.ms)} Uhr: ${intens(q.mmh)}, aber nur in einem Bild – das kommt unten nur etwa jedes zweite Mal messbar an${st ? ` · Regen ab ca. ${hm(st.ms)}` : ''}`;
   } else if (ab) {
     msg = 'Regen zieht gerade ab'; sub = `letztes Radarbild ${hm(mess.ms)} Uhr: ${intens(mess.mmh)}`;
   } else if (rain) {
@@ -1266,12 +1272,13 @@ function nowcast(R) {
     sub = `Das Radar sieht nur sehr schwachen Regen (${de(cur.mmh, 1)} mm/h), messbar kommt davon meist nichts an${st ? ` · ab ca. ${hm(st.ms)} ${intens(max)}` : ''} · ${ende}`;
   } else {
     const st = fut.find(p => p.mmh >= ECHT), tr = fut.find(p => p.wet), inM = p => Math.max(5, Math.round((p.ms - now) / 60e3 / 5) * 5);
-    if (st) { soon = true; msg = `Regen in ca. ${inM(st)} Min. (ab ${hm(st.ms)})`; sub = `erwartet: ${intens(max)}`; }
+    if (st && allein(st)) { const l = fut.find(p => p.mmh >= ECHT && !allein(p)); soon = true; msg = `Kurzer Schauer möglich in ca. ${inM(st)} Min.`; sub = `gegen ${hm(st.ms)} Uhr, ${intens(st.mmh)}${l ? ` · länger ab ca. ${hm(l.ms)}` : ''}`; }
+    else if (st) { soon = true; msg = `Regen in ca. ${inM(st)} Min. (ab ${hm(st.ms)})`; sub = `erwartet: ${intens(max)}`; }
     else if (tr) { msg = `Evtl. ein paar Tropfen in ca. ${inM(tr)} Min.`; sub = `ab ca. ${hm(tr.ms)}, sonst trocken`; }
     else if (fut.some(p => p.near >= ECHT) || cur.near >= ECHT) { msg = 'Kein Regen direkt hier – aber Schauer in der Nähe'; sub = 'im Umkreis von ca. 3 km'; }
     else { msg = 'Kein Regen in den nächsten 2 Stunden'; }
   }
-  return {pts, msg, sub, srcT, cur, mess, rain, echt, since, soon, kurz: echt ? 'Regen' : gleich || ab ? 'Regen?' : rain ? 'Tropfen?' : 'trocken'};
+  return {pts, msg, sub, srcT, cur, mess, rain, echt, since, soon, kurz: echt ? 'Regen' : auf || ab ? 'Regen?' : kurzS ? 'Schauer?' : rain ? 'Tropfen?' : 'trocken'};
 }
 const intens = v => v < .5 ? 'evtl. ein paar Tropfen' : v < 2.5 ? 'leichter Regen' : v < 8 ? 'mäßiger Regen' : v < 25 ? 'starker Regen' : 'sehr starker Regen';
 const RCOL = [[.1, [165, 216, 255, 140]], [.5, [116, 192, 252, 180]], [1, [51, 154, 240, 200]], [2, [28, 126, 214, 215]], [4, [64, 192, 87, 225]], [7, [250, 176, 5, 235]], [12, [253, 126, 20, 240]], [20, [240, 62, 62, 245]], [40, [190, 75, 219, 250]]];
@@ -1342,7 +1349,7 @@ function radarPixel(p) { // Lage im Radarbild (schiefes Viereck, wie beim Zeichn
 }
 function wkNass(k, i) { // Regen im Radarbild i nach Regel 14; am gewählten Ort dieselbe Entscheidung wie auf „Jetzt“
   const p = S.wk.P[k], R = S.radar, f = R.frames[i]; if (p.hier) { const q = S.nc?.pts.find(x => x.ms === f.ms); if (q) return {mmh: q.mmh, wet: q.wet}; }
-  if (R.px?.P !== S.wk.P) R.px = {P: S.wk.P, a: S.wk.P.map(radarPixel)}; const o = R.px.a[k]; if (o < 0) return null; const v = j => (R.frames[j]?.data[o] || 0) * .12, m = v(i); return {mmh: m, wet: m >= .2 || (i >= 2 && m >= .1 && v(i - 1) >= .1 && v(i - 2) >= .1)};
+  if (R.px?.P !== S.wk.P) R.px = {P: S.wk.P, a: S.wk.P.map(radarPixel)}; const o = R.px.a[k]; if (o < 0) return null; const v = j => (R.frames[j]?.data[o] || 0) * .12, m = v(i); return {mmh: m, ein: m >= .5 && v(i - 1) < .5 && v(i - 2) < .5, wet: m >= .2 || (i >= 2 && m >= .1 && v(i - 1) >= .1 && v(i - 2) >= .1)};
 }
 // ---- Farbflächen: weiches Mittel der Punkte (etwa 25 km), zum Rand auslaufend ----
 const WKB = 64, WKH = 76, SFARBE = [[0, [122, 134, 152, 120]], [.2, [168, 174, 182, 95]], [.35, [232, 208, 130, 105]], [.5, [255, 206, 60, 135]], [1, [255, 180, 0, 185]]], RFARBE = [[.25, [140, 200, 252, 0]], [.4, [116, 192, 252, 130]], [.65, [51, 154, 240, 185]], [1, [24, 100, 200, 225]]];
@@ -1379,7 +1386,7 @@ function wkPunkt(k, f) { // alles für Punkt k im Bild f: s Sonnenanteil, r Rege
   if (f.h) { const s = wkSonne(k, f.h), r = wkRegen(k, f.h), c = p.hier && S.cmap?.get(f.h), day = isDay(f.ms); let kind = null; if (c) kind = kindSat(c, day); else if (r && r.pop >= .5 && r.pr >= .1) kind = r.pr < .3 ? 'drizzle' : 'rain'; else if (r && r.pop >= .3) kind = day && nn(s) && s >= .2 ? 'showers' : 'drizzle'; else if (nn(s) && day) kind = s >= .5 ? 'clear' : s >= .2 ? 'partly' : 'cloudy'; return {s, r, kind}; }
   const i = f.r, zuk = f.ms > Date.now(), n = wkNass(k, i), s = zuk ? wkSonne(k, Math.ceil(f.ms / HOUR)) : wkSonneSat(k, f.ms), akt = i === film[filmJetzt()]?.r;
   if (akt && p.hier) return {s, n, zuk, kind: jetztKind(), akt}; let t = s; if (akt && wkSatP(k)?.step === 600e3 && nn(s)) t = sunGerade(wkSatP(k).raw, null) ?? s;
-  return {s, n, zuk, akt, kind: n?.wet ? (n.mmh < .5 ? 'drizzle' : 'rain') : !nn(t) ? null : t >= (zuk ? .5 : .65) ? 'clear' : t >= .2 ? 'partly' : 'cloudy'};
+  return {s, n, zuk, akt, kind: n?.wet ? (n.mmh < .5 || (akt && n.ein) ? 'drizzle' : 'rain') : !nn(t) ? null : t >= (zuk ? .5 : .65) ? 'clear' : t >= .2 ? 'partly' : 'cloudy'};
 }
 function wkMalen(f) {
   if (!sLayer) return; const W = S.wk; wkMark.forEach(m => m.remove()); wkMark = [];
@@ -1410,7 +1417,7 @@ function wkInfo() {
   const lage = wkDaten() && !S.wk.nur ? '' : S.src.wk && !S.src.wk.ok ? `Vorhersage für ${S.om ? 'die übrigen Orte' : 'die Karte'} gerade nicht erreichbar${S.wkLaedt ? ', neuer Versuch läuft' : ''}.` : S.wkLaedt ? 'Die übrigen Orte laden …' : ''; if (!wkDaten()) { el.innerHTML = `<div class="mut">${lage}</div>`; return; }
   if (!f) { el.innerHTML = ''; return; } const W = S.wk, p = W.P[wkWahl], v = wkPunkt(wkWahl, f), min = nn(v.s) ? de(v.s * 60) : null; let a = '', b = '';
   if (f.h) { a = slotMeta(f.h).light ? (min != null ? `${ICS} <b>${min} Min. Sonne</b>` : `${ICS} –`) : 'dunkel'; b = v.r ? `${ICR} <b>${de(v.r.pop * 100)} %</b> <small>${v.r.y} von ${v.r.n}</small>` : `${ICR} –`; }
-  else { b = !v.n ? `${ICR} –` : p.hier && v.akt && S.nc?.rain && !S.nc.echt ? `${ICR} <b>${S.nc.kurz === 'Tropfen?' ? 'evtl. ein paar Tropfen' : esc(S.nc.msg)}</b>` : v.n.wet ? `${ICR} <b>${intens(v.n.mmh)}</b>` : `${ICR} kein Regen`; a = v.zuk ? (min != null ? `${ICS} <b>${min} Min. Sonne</b> <small>${hSp(Math.ceil(f.ms / HOUR))}</small>` : 'dunkel') : nn(v.s) ? `${ICS} <b>${v.s >= .65 ? 'Sonne' : v.s >= .2 ? 'teils Sonne' : 'keine Sonne'}</b> <small>laut Satellit</small>` : sunPos(f.ms).el > 3 ? `${ICS} – <small>Satellit fehlt</small>` : 'dunkel'; }
+  else { b = !v.n ? `${ICR} –` : p.hier && v.akt && S.nc?.rain && !S.nc.echt ? `${ICR} <b>${S.nc.kurz === 'Tropfen?' ? 'evtl. ein paar Tropfen' : esc(S.nc.msg)}</b>` : v.n.wet ? `${ICR} <b>${v.akt && v.n.ein ? 'kurzer Schauer möglich' : intens(v.n.mmh)}</b>` : `${ICR} kein Regen`; a = v.zuk ? (min != null ? `${ICS} <b>${min} Min. Sonne</b> <small>${hSp(Math.ceil(f.ms / HOUR))}</small>` : 'dunkel') : nn(v.s) ? `${ICS} <b>${v.s >= .65 ? 'Sonne' : v.s >= .2 ? 'teils Sonne' : 'keine Sonne'}</b> <small>laut Satellit</small>` : sunPos(f.ms).el > 3 ? `${ICS} – <small>Satellit fehlt</small>` : 'dunkel'; }
   let dk = filmTag(f); const O = W.P.map((q, k) => q.ort ? {n: q.n, t: wkTag(k, dk)} : null); let R = O.filter(x => x && nn(x.t)); if (!R.length && f.r != null) { dk = film.find(x => x.h && x.dk > dk)?.dk; if (dk) R = W.P.map((q, k) => q.ort ? {n: q.n, t: wkTag(k, dk)} : null).filter(x => x && nn(x.t)); } R.sort((x, y) => y.t - x.t);
   const best = lage || !R.length ? lage : R[0].t < 1 ? `<b>${tagN(dk)}</b> überall kaum Sonne – am meisten in ${esc(R[0].n)} (${de(R[0].t, 1)} Std.)` : `<b>${tagN(dk)}</b> am sonnigsten: ${R.slice(0, 3).map(x => `${esc(x.n)} ${de(x.t, 1)}`).join(' · ')} Std.`;
   el.innerHTML = `<div class="wk1"><b>${esc(p.n)}</b><span>${a}</span><span>${b}</span></div>${best ? `<div class="wk2">${best}</div>` : ''}`;
@@ -1972,7 +1979,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-29-23';
+const APP_V = '2026-12-29-24';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
