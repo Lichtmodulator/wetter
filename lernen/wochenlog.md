@@ -8,7 +8,7 @@ Neueste Woche oben. Fehlermaß = Brier-Score (kleiner = besser), Vorhersage 1 Ta
 - Größte Fehlgriffe: 26.12. nachmittags Köln/Bonn 3 % angesagt, 76 % Sonne gemessen (2 von 9 Modellen sonnig). 22.12. nachmittags Köln/Bonn 18 % angesagt, 89 % gemessen (6 von 9 sonnig); am selben Nachmittag lagen in Lüdenscheid 8 von 9 sonnigen Modellen falsch (14 % gemessen).
 - Modelle, 23.–29.12. (in Klammern 2.–29.12.), Mittel aller Modelle: Temperatur 0,63 °C (0,74), Böen 4,4 km/h (4,3), Regen richtig 78 % (85 %). GFS bei Böen in beiden Zeiträumen am schwächsten: 7,9 (8,2). Die Zeiträume überlappen sich.
 - Beobachten: Seit Anfang November wurden 20 % mehr sonnige Tageszeiten erwartet als eintraten (201 zu 167); KW 50–52 passt es (22 zu 23). Noch kein Muster.
-- Vorschläge, noch offen: (1) Tag 4 mit der schon getesteten Eichung „3 Tage vorher“ statt ungeeichter Ensembles; (2) Wochenteil des Berichts mit der echten App-Rechnung (mit Strahlung, Regen ab 0,5 mm).
+- Vorschläge, beide angenommen und am 30.12. eingebaut (v25): (1) Tag 4 mit der schon getesteten Eichung „3 Tage vorher“ statt ungeeichter Ensembles; (2) Wochenteil des Berichts mit der echten App-Rechnung (mit Strahlung, Regen ab 0,5 mm). Wochenzahlen und Regen-Treffer sind deshalb ab KW 53 nicht direkt mit den Zahlen oben vergleichbar.
 
 ## Start, 27.12.2026
 - Blindtest 1.11.–26.12.: bisherige Rechnung 0,132 → geeicht 0,085. Falsche Sonnen-Ansagen 150 → 77, erkannte sonnige Tageszeiten 164 → 149 von 170.

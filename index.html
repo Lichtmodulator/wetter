@@ -487,7 +487,7 @@ function uebernehmen({om, bs, cur, al, prev, nc, kp, bsrec, sat, cal}) {
 const LETZTE_MAX = {sat: 75, cur: 60, bs: 180, bsrec: 720, prev: 720, cal: 1440, nc: 15, kp: 180};
 function letzte(tok, k, max) { const e = S.letzte?.tok === tok ? S.letzte[k] : null; return e && Date.now() - e.at <= max * 60e3 ? e.d : null; }
 function merke(tok, k, d) { if (!d || !(k in LETZTE_MAX)) return; if (S.letzte?.tok !== tok) S.letzte = {tok}; S.letzte[k] = {d, at: Date.now()}; }
-// Ensembles (Tag 4–14): beim Neuladen bleibt der letzte Stand desselben Orts bis zu 12 Stunden stehen; fällt die Quelle aus, versucht es die App bis zu 4-mal neu.
+// Ensembles (Tag 5–14, ohne Eichung ab Tag 4): beim Neuladen bleibt der letzte Stand desselben Orts bis zu 12 Stunden stehen; fällt die Quelle aus, versucht es die App bis zu 4-mal neu.
 // Vorher rechnete der Alert dann still mit den Einzelmodellen weiter und sprang z. B. von „möglich“ auf „gut“ (Fehler gefunden 28.12.2026)
 let ensGen = 0; const ENS_MAX = 12 * HOUR;
 function ensStand(tok) {
@@ -503,7 +503,7 @@ async function ladeEns(tok, url, gen, n = 0) {
   if (!d && n < 4) setTimeout(() => { if (!weg() && !document.hidden && !S.loading) ladeEns(tok, url, gen, n + 1); }, [12, 30, 60, 120][n] * 1000);
 }
 function zeigEns() { renderStamp(); renderInfo(); const a1 = $('#alertNow'), a3 = $('#alert3'); if (a1) a1.innerHTML = alertHtml(true); if (a3) a3.innerHTML = alert3Html(); }
-const ensTxt = () => S.ens ? (S.src.ens && !S.src.ens.ok && S.ensRoh ? `Ensembles gerade nicht erreichbar – Tag 4–14 vom letzten Stand (${hm(S.ensRoh.at)} Uhr).` : '') : S.ensWart ? 'Ab Tag 4 vorläufig aus Einzelmodellen – die 173 Ensemble-Läufe laden noch …' : S.src.ens && !S.src.ens.ok ? 'Ab Tag 4 nur aus Einzelmodellen – die 173 Ensemble-Läufe sind gerade nicht erreichbar.' : '';
+const ensTxt = () => S.ens ? (S.src.ens && !S.src.ens.ok && S.ensRoh ? `Ensembles gerade nicht erreichbar – Tag ${ensAb()}–14 vom letzten Stand (${hm(S.ensRoh.at)} Uhr).` : '') : S.ensWart ? `Ab Tag ${ensAb()} vorläufig aus Einzelmodellen – die 173 Ensemble-Läufe laden noch …` : S.src.ens && !S.src.ens.ok ? `Ab Tag ${ensAb()} nur aus Einzelmodellen – die 173 Ensemble-Läufe sind gerade nicht erreichbar.` : '';
 async function loadAll(neuversuch = false) {
   if (S.loading) return; S.loading = true; setBusy(true);
   const u = urls(); const tok = S.loc.lat + ',' + S.loc.lon; S.radar = null;
@@ -1011,7 +1011,7 @@ function blockStats_(dk, a, b, src, foto) {
   const out = {...ag, sR: sA.length ? [Math.min(...sA), Math.max(...sA)] : null, mR: mA.length ? [Math.min(...mA), Math.max(...mA)] : null, tS: Math.max(0, ...cs.map(c => c.spread).filter(nn)), sunMin: sw ? sm / sw : null, mm: pw ? pm / pw : null, t: tE ?? mean('t'), ws: mean('ws'), cc: mean('cc'), gust: g.length ? Math.max(...g) : null,
     wd: (x || y) ? (Math.atan2(x, y) * 180 / Math.PI + 360) % 360 : null, lightN: slots.filter(s3 => s3.light).length, endMs: slots[slots.length - 1].h * HOUR, startMs: slots[0].h * HOUR - HOUR,
     snow: cs.some(c => (c.sn || 0) > .05 && c.t <= 1), foto: foto === true};
-  // geeichte Sonnenminuten (Tage 1–3); vergangene Stunden des Blocks laut Satellit bzw. Station. sunRaw = bisherige Rechnung, für einen fairen Vergleich mit den noch ungeeichten Tagen 4–14
+  // geeichte Sonnenminuten (Tage 1–4); vergangene Stunden des Blocks laut Satellit bzw. Station. sunRaw = bisherige Rechnung, für einen fairen Vergleich mit den noch ungeeichten Tagen 5–14
   out.sunRaw = out.sunMin; out.sunNext = out.sunMin; let clr = .55;
   if (!E && out.lightN && calLead(dk) != null) {
     let s = 0, nx = 0, ok = true, kz = false;
@@ -1030,7 +1030,7 @@ function blockStats_(dk, a, b, src, foto) {
 // Vorher galt die Zahl für 0–24 Uhr: oben 98 %, in den Tageszeiten 35–56 %, weil auch Regen um 2 Uhr nachts mitzählte.
 // Sicherheit (Wunsch Alexander 28.12.2026): Es zählen Sonne und Regen im Fotolicht, die schwächere der beiden Stufen gilt. Die Temperatur bremst nur noch, wenn sie weit auseinanderliegt.
 // Prüfung 28.12.2026 (pruefung-einig.html, 7 DWD-Stationen, Okt–Dez, 602 Tage, 1 Tag vorher): Sonne und Regen beide richtig, wenn „hoch“ dranstand – bisher (Temperatur) 69 %, nur Quellen zählen 78 %, Sonne geeicht + Regen gezählt 91 %; 3 Tage vorher 61 / 66 / 85 %.
-// Einig heißt nicht richtig: Sagten mind. 80 % der Modelle Sonne, stimmte es in 72 % (5 Tage vorher 51 %); sagten höchstens 20 % Sonne, blieb es immer trüb (171/171). Deshalb zählt bei der Sonne die geeichte Chance, ab Tag 4 (ungeeicht) ist höchstens „mittel“ möglich.
+// Einig heißt nicht richtig: Sagten mind. 80 % der Modelle Sonne, stimmte es in 72 % (5 Tage vorher 51 %); sagten höchstens 20 % Sonne, blieb es immer trüb (171/171). Deshalb zählt bei der Sonne die geeichte Chance, an ungeeichten Tagen (Ensembles, ab Tag 5) ist höchstens „mittel“ möglich.
 const stufe = (y, n) => { if (!n) return null; const p = Math.max(y, n - y) / n; return n < 3 ? 0 : p >= .8 ? 2 : p >= .65 ? 1 : 0; };
 const sonnStufe = h => { if (!nn(h.chance)) return stufe(h.sY, h.sN); const p = Math.max(h.chance, 1 - h.chance); return p >= .85 ? 2 : p >= .7 ? 1 : 0; };
 function sich(d, h, src) {
@@ -1077,14 +1077,24 @@ function dayList14() {
 }
 // Freigabe Alexander 28.12.2026: Unter 25 % Chance auf mind. halbe Zeit Sonne ist ein Tag kein Shooting-Alert (vorher 12 %)
 const CH_MIN = .25;
+// Woher Kopf, Tageszeiten, Blöcke und Alert eines Tages kommen – eine Quelle pro Tag. Tag 4 (3 Tage vorher) rechnet seit 30.12.2026 wie Tag 1–3 geeicht aus den Einzelmodellen + MOSMIX (Freigabe Alexander).
+// Blindtest 4.11.–29.12.2026, 7 DWD-Stationen, 3 Tage vorher: Brier 0,166 → 0,092, falsche Sonnen-Ansagen 182 → 70. Vorher kam er aus den ungeeichten Ensembles, obwohl die Eichung schon da war und die Stundensymbole sie schon benutzten.
+// Fehlt die Eichung (Ort zu weit weg, Werte veraltet) oder für eine helle Stunde ein Modellwert, gilt für Tag 4 weiter das Ensemble.
+function tag4Ok(dk) {
+  if (calLead(dk) !== 3) return false; const ck = 'tag4|' + dk; if (BSC.has(ck)) return BSC.get(ck);
+  const sl = slotsFor(dk, {a: 0, b: 24}, [...S.om.idx].map(([h, i]) => ({h, i}))).filter(x => x.light), ok = sl.length >= 4 && sl.every(x => calHour(x.h)); BSC.set(ck, ok); return ok;
+}
+const quelle = (dk, i) => i >= 3 && S.ens?.raw && !tag4Ok(dk) ? 'ens' : 'det';
+// erster Tag, der aus den Ensembles kommt (5, ohne Eichung 4) – für alle Texte
+const ensAb = () => { const dk = dayList14()[3]; return dk && tag4Ok(dk) ? 5 : 4; };
 function photoScore(dk, i) {
-  const src = i >= 3 && S.ens?.raw ? 'ens' : 'det', now = Date.now();
+  const src = quelle(dk, i), now = Date.now();
   const bl = []; for (let a = 0; a < 24; a += 3) { const b = blockStats(dk, a, a + 3, src, true); if (b && b.lightN > 0 && b.endMs > now) bl.push({a, ...b}); }
   if (!bl.length) return null;
   const lightH = bl.reduce((p, b) => p + b.lightN, 0), sunH = bl.reduce((p, b) => p + (nn(b.sunMin) ? b.sunMin : 0), 0) / 60;
   const rain = bl.reduce((p, b) => p + (b.rain || 0) * b.lightN, 0) / lightH;
   const frac = clamp(sunH / lightH, 0, 1), score = frac * (1 - .6 * rain);
-  // rank: gleiche Rechenweise für alle 14 Tage – sonst lägen die ungeeichten Tage 4–14 beim Vergleich immer vorn
+  // rank: gleiche Rechenweise für alle 14 Tage – sonst lägen die ungeeichten Tage 5–14 beim Vergleich immer vorn
   const rank = clamp(bl.reduce((p, b) => p + (nn(b.sunRaw) ? b.sunRaw : 0), 0) / 60 / lightH, 0, 1) * (1 - .6 * rain);
   const best = bl.reduce((x, b) => { const v = (nn(b.sunMin) ? b.sunMin / (b.lightN * 60) : 0) - .5 * (b.rain || 0); return !x || v > x.v ? {b, v} : x; }, null).b;
   const det = S.days.find(d => d.dk === dk), en = (S.ens || []).find(e => e.dk === dk);
@@ -1094,7 +1104,7 @@ function photoScore(dk, i) {
   return {dk, i, src, sunH, lightH, frac, rain, rainF, dropF: fot?.drop, score, rank, best, conf, rating, chance: ch, cal: bl.every(b => b.cal), kind: best?.kind};
 }
 const RATE = [['kaum Sonne', 'b-mut'], ['mäßig', 'b-warn'], ['gut', 'b-ok'], ['sehr gut', 'b-ok']];
-// Ungeeichte Tage (ab Tag 4) bekommen kein „gut“: 5 Tage vorher trafen Ansagen um 70 % nur in 32 %, um 90 % nur in 54 % der Fälle zu (Blindtest 27.12.2026, 9 Modelle)
+// Ungeeichte Tage (ab Tag 5) bekommen kein „gut“: 5 Tage vorher trafen Ansagen um 70 % nur in 32 %, um 90 % nur in 54 % der Fälle zu (Blindtest 27.12.2026, 9 Modelle)
 const offen = x => !!S.cal && !x.cal;
 const rate = x => offen(x) && x.rating >= 1 ? [x.rating >= 2 ? 'möglich' : 'unsicher', 'b-warn'] : RATE[x.rating];
 function shootAlert() {
@@ -1121,7 +1131,7 @@ function alert3Html() {
   const dk3 = new Set(tage3().map(d => d.dk)), all = A.all.filter(x => dk3.has(x.dk)), g = all.filter(x => x.rating >= 1), mehr = '<button class="mehr" data-v="14tage">Weitere Tage: 14-Tage-Ansicht ›</button>';
   if (!g.length) { const m = all.slice().sort((a, b) => b.sunH - a.sunH)[0]; return `<div class="alertc leer"><h3 style="margin:0">📸 In den nächsten 3 Tagen kein Shooting-Alert</h3><div class="src">${m ? `Zu wenig Sonne im Fotolicht – am meisten ${relDayS(m.dk).replace('Heute', 'heute').replace('Morgen', 'morgen')} mit ca. ${de(m.sunH, 1)} von ${de(m.lightH)} Std.` : 'Kein Fotolicht mit Daten.'}</div>${mehr}</div>`; }
   return `<div class="alertc"><div class="row" style="justify-content:space-between;align-items:flex-start"><h3 style="margin:0">📸 Shooting-Alert</h3><span class="mut" style="font-size:12px">nächste 3 Tage</span></div>
-    ${g.some(x => x.i >= 3) && ensTxt() ? `<div class="ensw">${ensTxt()}</div>` : ''}<div class="aw">${g.some(x => x.rating >= 2 && !offen(x)) ? '' : '<div class="mut" style="font-size:13px;margin:2px 0 4px">Noch kein sicherer Sonnentag – am ehesten:</div>'}${g.map(alertItem).join('')}</div>
+    ${g.some(x => x.i >= 3 && !x.cal) && ensTxt() ? `<div class="ensw">${ensTxt()}</div>` : ''}<div class="aw">${g.some(x => x.rating >= 2 && !offen(x)) ? '' : '<div class="mut" style="font-size:13px;margin:2px 0 4px">Noch kein sicherer Sonnentag – am ehesten:</div>'}${g.map(alertItem).join('')}</div>
     <div class="src">Nur Stunden mit Fotolicht: Sonne mind. ${FOTO_EL}° hoch${fotoToday()}.</div>${mehr}</div>`;
 }
 function alertHtml(compact) {
@@ -1132,7 +1142,7 @@ function alertHtml(compact) {
   const head = top && top.rating >= 2 && !offen(top) ? `Top-Tag: ${relDayS(top.dk)}${top.best ? ', ' + bestRange(top.best) : ''}` : 'Beste Sonnentage';
   return `<div class="alertc"><div class="row" style="justify-content:space-between;align-items:flex-start"><h3 style="margin:0">📸 Shooting-Alert</h3><span class="mut" style="font-size:12px">${esc(head)}</span></div>
     ${ensTxt() ? `<div class="ensw">${ensTxt()}</div>` : ''}${sec('Diese Woche', A.thisW)}${sec('Nächste Woche', A.nextW)}
-    ${compact ? `<div class="src">Nur Stunden mit Fotolicht: Sonne mind. ${FOTO_EL}° hoch${fotoToday()}.</div>` : `<div class="src">Bewertung: Anteil der Fotolicht-Stunden mit Sonne, abgezogen das Regenrisiko.${S.cal ? ' „Chance“ (Tag 1–3) = mindestens die halbe Zeit Sonne im genannten Fenster; die Note richtet sich danach.' : ''} Fotolicht = Sonne mind. ${FOTO_EL}° über dem Horizont${fotoToday()}; davor und danach ist es für Außenaufnahmen meist zu dunkel. Zeit = sonnigster 3-Stunden-Block, davon nur die vollen Stunden mit Fotolicht. Tag antippen für Details.${S.cal ? ' „Möglich“ und „unsicher“: Ab Tag 4 fehlt der Abgleich mit Messungen, dort rechnen die Modelle vermutlich etwas zu sonnig.' : ''}</div>`}</div>`;
+    ${compact ? `<div class="src">Nur Stunden mit Fotolicht: Sonne mind. ${FOTO_EL}° hoch${fotoToday()}.</div>` : `<div class="src">Bewertung: Anteil der Fotolicht-Stunden mit Sonne, abgezogen das Regenrisiko.${S.cal ? ' „Chance“ (Tag 1–' + (ensAb() - 1) + ') = mindestens die halbe Zeit Sonne im genannten Fenster; die Note richtet sich danach.' : ''} Fotolicht = Sonne mind. ${FOTO_EL}° über dem Horizont${fotoToday()}; davor und danach ist es für Außenaufnahmen meist zu dunkel. Zeit = sonnigster 3-Stunden-Block, davon nur die vollen Stunden mit Fotolicht. Tag antippen für Details.${S.cal ? ' „Möglich“ und „unsicher“: Ab Tag ' + ensAb() + ' fehlt der Abgleich mit Messungen, dort rechnen die Modelle vermutlich etwas zu sonnig.' : ''}</div>`}</div>`;
 }
 function relDayS(dk) { const t = dayKey(Date.now()); if (dk === t) return 'Heute'; if (dk === dayKey(Date.now() + 864e5)) return 'Morgen'; const [y, m, d] = dk.split('-').map(Number); return ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()]; }
 function fotoToday() { const ev = sunDay(dayKey(Date.now())); return ev.gUp && ev.gDown ? ` (heute ${hm(ev.gUp)}–${hm(ev.gDown)} Uhr)` : ''; }
@@ -1149,7 +1159,7 @@ function segRange(sg, dk) {
 }
 // kurze Quellen-Angabe zu einer Prozentzahl: „3/10“ bzw. „3 von 10 Quellen“
 function qn(y, n, long, unit) { if (!n) return ''; return long ? `${y} von ${n} ${unit || (n > 12 ? 'Läufen' : 'Quellen')}` : `${y}/${n}`; }
-const segNote = () => `<details class="src segnote"><summary>${ICS} Chance auf ${S.cal ? 'mind. halbe Zeit ' : ''}Sonne · ${ICR} Regen · Punkte = Quellen</summary>${S.cal ? `${ICS} Prozent an Tag 1–3: Chance auf mindestens die halbe Zeit Sonne, geeicht an ${S.cal.stationen.length} DWD-Stationen${satNow() ? ', nächste Stunden mit Satellit' : ''}. Die Modelle waren zuletzt oft zu sonnig, deshalb liegen die Prozente meist unter der Punktzahl.<br>` : ''}${S.cal ? ICR + ' Prozent' : 'Prozent'}: nach Treffsicherheit der Quellen gewichtet.<br>Punkte: je Quelle einer (9 Modelle + DWD-MOSMIX), gefüllt = meldet überwiegend Sonne bzw. Regen ab 0,5 mm im Abschnitt; darunter steht „evtl. Tropfen“. In der Stundenreihe zählt schon 0,1 mm in der Stunde. Ab Tag 4 steht dort die Zahl der Ensemble-Läufe. „3/10“ heißt: 3 von 10 Quellen melden es.</details>`;
+const segNote = () => `<details class="src segnote"><summary>${ICS} Chance auf ${S.cal ? 'mind. halbe Zeit ' : ''}Sonne · ${ICR} Regen · Punkte = Quellen</summary>${S.cal ? `${ICS} Prozent an Tag 1–${ensAb() - 1}: Chance auf mindestens die halbe Zeit Sonne, geeicht an ${S.cal.stationen.length} DWD-Stationen${satNow() ? ', nächste Stunden mit Satellit' : ''}. Die Modelle waren zuletzt oft zu sonnig, deshalb liegen die Prozente meist unter der Punktzahl.<br>` : ''}${S.cal ? ICR + ' Prozent' : 'Prozent'}: nach Treffsicherheit der Quellen gewichtet.<br>Punkte: je Quelle einer (9 Modelle + DWD-MOSMIX), gefüllt = meldet überwiegend Sonne bzw. Regen ab 0,5 mm im Abschnitt; darunter steht „evtl. Tropfen“. In der Stundenreihe zählt schon 0,1 mm in der Stunde. Ab Tag ${ensAb()} steht dort die Zahl der Ensemble-Läufe. „3/10“ heißt: 3 von 10 Quellen melden es.</details>`;
 function segHtml(sd, dk) {
   if (!sd || !sd.segs) return '';
   const bw = segBest(sd.segs, dk), best = bw ? bw.j : -1;
@@ -1285,7 +1295,7 @@ const RCOL = [[.1, [165, 216, 255, 140]], [.5, [116, 192, 252, 180]], [1, [51, 1
 function rcol(mmh) { let c = null; for (const [th, col] of RCOL) if (mmh >= th) c = col; return c; }
 
 // ============ Wetterkarte (Freigabe Alexander 28.12.2026) ============
-// Ein Film auf einer Karte: Radarbilder (1 Std. zurück bis +2 Std., alle 5 Min.), danach jede helle Stunde bis zum dritten Tag (wie die 3-Tage-Seite; ab Tag 4 rechnet die App mit den Ensembles).
+// Ein Film auf einer Karte: Radarbilder (1 Std. zurück bis +2 Std., alle 5 Min.), danach jede helle Stunde bis zum dritten Tag (wie die 3-Tage-Seite).
 // Sonne = Farbfläche grau → gelb (gemessen laut Satellit, sonst geeichte Vorhersage), Regen = blau (Radar, sonst Anteil der Quellen mit Regen).
 // Keine Wolkensimulation: pruefung-wolken.html (7 DWD-Stationen, Okt.–Dez., 4199 Stunden) – die Wolkenkarte eines Modells fand nur 50 % der Sonnenstunden, unsere Rechnung 86 %.
 // Der gewählte Ort nimmt immer die Werte der App (calHour, S.cmap, jetztKind), die übrigen Orte dieselben Formeln.
@@ -1402,7 +1412,7 @@ function wkMalen(f) {
 // Sonnenstunden im Fotolicht eines Tages (nur, was noch kommt) – am gewählten Ort dieselbe Summe wie in der 14-Tage-Zeile
 function wkTag(k, dk) {
   const T = S.wk.tag, h0 = Math.floor(Date.now() / HOUR) + 1, ck = k + dk + h0; if (T.has(ck)) return T.get(ck); let s = 0, n = 0;
-  if (S.wk.P[k].hier && S.days.length) { const i = dayList14().indexOf(dk), x = i >= 0 && i < 3 ? photoScore(dk, i)?.sunH : null, r = nn(x) ? x : null; T.set(ck, r); return r; } // dieselbe Zahl wie Alert und 14 Tage
+  if (S.wk.P[k].hier && S.days.length) { const i = dayList14().indexOf(dk), x = i >= 0 && (i < 3 || tag4Ok(dk)) ? photoScore(dk, i)?.sunH : null, r = nn(x) ? x : null; T.set(ck, r); return r; } // dieselbe Zahl wie Alert und 14 Tage
   for (let h = h0; h < h0 + 100; h++) { const m = slotMeta(h); if (m.dk > dk) break; if (m.dk !== dk || !m.foto) continue; const e = wkSonne(k, h); if (!nn(e)) { n = 0; break; } s += e; n++; }
   const r = n ? s : null; T.set(ck, r); return r;
 }
@@ -1768,7 +1778,7 @@ function render3() {
   const lo = Math.floor(Math.min(...allT) - 1), hi = Math.ceil(Math.max(...allT) + 1);
   let h = errBox() + `<div class="row" style="justify-content:space-between;margin-top:8px"><h2 style="margin:0">3 Tage, stündlich</h2><button class="chip" data-act="models" aria-pressed="${S.showModels}">Einzelmodelle</button></div><div id="alert3">${alert3Html()}</div>${segNote()}`;
   for (const d of ds) {
-    const used = new Set(d.hrs.flatMap(c => c.ids)), en = dayList14().indexOf(d.dk) >= 3 && S.ens?.raw ? S.ens.find(e => e.dk === d.dk) : null, k = en ? kopf(en, 'ens') : kopf(d, 'det'), kd = k.kind || d.kind, heute = d.dk === dayKey(Date.now());
+    const used = new Set(d.hrs.flatMap(c => c.ids)), en = quelle(d.dk, dayList14().indexOf(d.dk)) === 'ens' ? S.ens.find(e => e.dk === d.dk) : null, k = en ? kopf(en, 'ens') : kopf(d, 'det'), kd = k.kind || d.kind, heute = d.dk === dayKey(Date.now());
     h += `<div class="dcard" data-card="${d.dk}"><div class="dhead">${icon(kd, 46)}<div><h3 style="margin:0">${relDay(d.ms)}, ${dmS(d.ms)}</h3><div class="mut" style="font-size:14px">${KTXT[kd]}</div></div><div class="t">${de(d.tmax)}° <small class="mut">/ ${de(d.tmin)}°</small></div></div>
       <div class="dsum kz">${kopfTxt(k, heute).map(t => `<span>${t}</span>`).join('')}<span>Menge ${heute ? 'bis Mitternacht' : '0–24 Uhr'} <b>${de(d.prSum, 1)} mm</b></span><span>Böen bis <b>${de(d.gust)} km/h</b></span>${confB(k.conf)}</div>
       ${(() => { const m = d.dk === dayKey(Date.now()) ? measDay(d.dk) : null; return m && (nn(m.sunH) || nn(m.mm)) ? m.sat && nn(m.sunH) ? `<div class="src">Heute bisher: ${ICS} <b>${de(m.sunH, 1)} Std. Sonne</b> laut Satellit an deinem Ort (Stand ${hm(S.sat.last)} Uhr)${nn(m.stH) || nn(m.mm) ? `<br>Gemessen (${esc(sunStTxt())}): ${nn(m.stH) ? `${ICS} ${de(m.stH, 1)} Std.` : ''}${nn(m.mm) ? `${nn(m.stH) ? ' · ' : ''}${ICR} ${de(m.mm, 1)} mm` : ''}` : ''}</div>` : `<div class="src">Heute bisher gemessen (${esc(sunStTxt())}): ${nn(m.sunH) ? `${ICS} ${de(m.sunH, 1)} Std. Sonne` : ''}${nn(m.mm) ? `${nn(m.sunH) ? ' · ' : ''}${ICR} ${de(m.mm, 1)} mm` : ''}</div>` : ''; })()}
@@ -1804,7 +1814,7 @@ function dayChart(d, lo, hi) {
 }
 function render14() {
   const el = $('#v-14tage');
-  const det = S.days.slice(0, 3).filter(d => !d.partial || d === S.days[0]);
+  const det = S.days.slice(0, ensAb() - 1).filter(d => !d.partial || d === S.days[0]);
   const rows = []; const seen = new Set();
   for (const d of det) { rows.push({day: d, dk: d.dk, ms: d.ms, kind: d.kind, pop: d.pop, popY: d.popY, popN: d.popN, tmin: [null, d.tmin, null], tmax: [null, d.tmax, null], src: 'det', n: d.n, pr: d.prSum, sd: segsDet(d.dk)}); seen.add(d.dk); }
   const ensRows = S.ens || [];
@@ -1821,7 +1831,7 @@ function render14() {
   if (!rows.length) { el.innerHTML = errBox() + '<div class="skel"></div>'; return; }
   const vals = rows.flatMap(r => [...r.tmin, ...r.tmax]).filter(nn); const lo = Math.floor(Math.min(...vals)), hi = Math.ceil(Math.max(...vals));
   const P = v => ((v - lo) / Math.max(1, hi - lo) * 100).toFixed(1);
-  let h = errBox() + `<h2>14 Tage</h2><div class="src" style="margin-top:0">${S.ens ? 'Tage 1–3: Konsens aus 9 Modellen + DWD MOSMIX · danach: 173 Ensemble-Läufe von DWD, ECMWF und NOAA' : S.src.ens && !S.src.ens.ok && !S.ensWart ? 'Ensembles gerade nicht erreichbar – zeige Konsens der Einzelmodelle' : 'Ensembles laden …'}</div>`;
+  let h = errBox() + `<h2>14 Tage</h2><div class="src" style="margin-top:0">${S.ens ? `Tage 1–${ensAb() - 1}: Konsens aus 9 Modellen + DWD MOSMIX · danach: 173 Ensemble-Läufe von DWD, ECMWF und NOAA` : S.src.ens && !S.src.ens.ok && !S.ensWart ? 'Ensembles gerade nicht erreichbar – zeige Konsens der Einzelmodelle' : 'Ensembles laden …'}</div>`;
   const kl = kopf(rows[Math.min(1, rows.length - 1)].day, rows[Math.min(1, rows.length - 1)].src);
   h += alertHtml(true) + segNote() + `<div class="src kleg">${ICR} Regen im Fotolicht${kl.f ? ` (${kl.rng} Uhr)` : ''} · ${ICN}${ICR} übrige Zeit</div>`;
   rows.forEach((r, i) => {
@@ -1835,7 +1845,7 @@ function render14() {
       <div class="more">${dayDetail(r.dk, r.sd, i >= 7, r.src)}<span class="kz">${k.f ? 'Fotolicht: ' : ''}${KTXT[kd]}<br>${kopfTxt(k, heute).join('<br>')}${k.f && k.r ? `<br>Ganzer Tag ${heute ? 'bis Mitternacht' : '0–24 Uhr'}: ${pcT(k.g?.rain)}${k.g?.rN ? ` <small>(${qn(k.g.rY, k.g.rN, true)})</small>` : ''}` : ''}</span> · Menge ${r.ens ? `wahrscheinlich ${de(r.ens.p50, 1)} mm, im ungünstigen Fall ${de(r.ens.p90, 1)} mm` : de(r.pr, 1) + ' mm'}<br>
       ${r.ens ? `Höchstwert ${de(r.tmax[0])}° bis ${de(r.tmax[2])}°, Tiefstwert ${de(r.tmin[0])}° bis ${de(r.tmin[2])}° (80 % der Läufe) · ${r.ens.n} Läufe aus ${r.ens.models.map(m => ENS[m].name).join(', ')}` : `Konsens aus ${r.n} Quellen`} · Sicherheit ${k.conf != null ? CONF[k.conf][0] : '–'}</div></details>`;
   });
-  h += `<div class="src" style="margin-top:12px">${ICR} <b style="color:var(--rain)">%</b> = Chance auf mind. 0,5 mm Regen im Fotolicht (volle Stunden mit Sonne mind. ${FOTO_EL}° hoch), das Symbol daneben gilt für dieselben Stunden · ${ICN}${ICR} = dasselbe für die übrige Zeit (früh, abends, nachts). Je länger der Zeitraum, desto höher die Chance – deshalb ist die Zahl mit dem Mond oft hoch. „Nachmittag“ zählt bis 17 Uhr, also auch Stunden nach dem Fotolicht.<br><b style="color:#c98f00">☀ h</b> = voraussichtliche Sonnenstunden im Fotolicht (${S.cal ? 'Tag 1–3 an DWD-Stationen geeicht' : 'nach gemessener Sonne korrigiert'}, heute: restlicher Tag).<br>Tag antippen = 3-Stunden-Ansicht mit Sonnenminuten, Regen und Wind.<br>Tageszeiten: <b style="color:#c98f00">gelb</b> = ${S.cal ? 'Tag 1–3: Chance auf mind. die halbe Zeit Sonne (geeicht), ab Tag 4: ' : 'Chance auf Sonne: '}Anteil der Stunden mit mind. 20 Min. Sonne über alle ${S.cal ? 'Läufe' : 'Modelle bzw. Läufe'} · <b style="color:var(--rain)">blau</b> = Chance auf Regen (mind. 0,5 mm im Abschnitt; darunter „evtl. Tropfen“) · ★ = bestes Fotofenster, dasselbe wie im Shooting-Alert · Vormittag zählt ab Sonnenaufgang<br>Balken: wahrscheinlichster Bereich Tief → Hoch · helle Fläche: Spanne, in der 80 % der Ensemble-Läufe liegen · Punkt: Sicherheit (grün hoch, orange mittel, rot gering) für Sonne und Regen im Fotolicht, ab Tag 4 höchstens „mittel“</div>`;
+  h += `<div class="src" style="margin-top:12px">${ICR} <b style="color:var(--rain)">%</b> = Chance auf mind. 0,5 mm Regen im Fotolicht (volle Stunden mit Sonne mind. ${FOTO_EL}° hoch), das Symbol daneben gilt für dieselben Stunden · ${ICN}${ICR} = dasselbe für die übrige Zeit (früh, abends, nachts). Je länger der Zeitraum, desto höher die Chance – deshalb ist die Zahl mit dem Mond oft hoch. „Nachmittag“ zählt bis 17 Uhr, also auch Stunden nach dem Fotolicht.<br><b style="color:#c98f00">☀ h</b> = voraussichtliche Sonnenstunden im Fotolicht (${S.cal ? `Tag 1–${ensAb() - 1} an DWD-Stationen geeicht` : 'nach gemessener Sonne korrigiert'}, heute: restlicher Tag).<br>Tag antippen = 3-Stunden-Ansicht mit Sonnenminuten, Regen und Wind.<br>Tageszeiten: <b style="color:#c98f00">gelb</b> = ${S.cal ? `Tag 1–${ensAb() - 1}: Chance auf mind. die halbe Zeit Sonne (geeicht), ab Tag ${ensAb()}: ` : 'Chance auf Sonne: '}Anteil der Stunden mit mind. 20 Min. Sonne über alle ${S.cal ? 'Läufe' : 'Modelle bzw. Läufe'} · <b style="color:var(--rain)">blau</b> = Chance auf Regen (mind. 0,5 mm im Abschnitt; darunter „evtl. Tropfen“) · ★ = bestes Fotofenster, dasselbe wie im Shooting-Alert · Vormittag zählt ab Sonnenaufgang<br>Balken: wahrscheinlichster Bereich Tief → Hoch · helle Fläche: Spanne, in der 80 % der Ensemble-Läufe liegen · Punkt: Sicherheit (grün hoch, orange mittel, rot gering) für Sonne und Regen im Fotolicht, ab Tag ${ensAb()} höchstens „mittel“</div>`;
   el.innerHTML = h;
 }
 function arrow(az) { return `<svg class="arrow" viewBox="0 0 24 24" aria-hidden="true" style="transform:rotate(${az + 180}deg)"><path d="M12 3l5 14-5-3-5 3z" fill="#f59f00"/></svg>`; }
@@ -1890,10 +1900,10 @@ function renderInfo() {
     <li>Sie vergleicht, was jedes Modell in den letzten 30 Tagen 1, 2 und 3 Tage im Voraus vorhergesagt hat, mit dem, was der DWD wirklich gemessen hat: Temperatur, Böen, Regen und Sonnenscheindauer. Neuere Tage zählen mehr (Gewicht halbiert sich alle 10 Tage).</li>
     <li>Modelle, die hier zuletzt genauer lagen, zählen mehr – getrennt für Temperatur, Böen, Regen und Sonne (zur Hälfte nach Trefferquote, zur Hälfte gleich verteilt, damit kein Ausreißer dominiert). Systematische Abweichungen (Temperatur, Sonne) werden zur Hälfte herausgerechnet – aber nur, wenn das im Blindtest der letzten 14 Tage tatsächlich geholfen hat. Das passiert bei jedem Öffnen neu.</li>
     <li>Ob gerade die Sonne scheint, sagt der Satellit direkt an deinem Ort (alle 10 Minuten, etwas verzögert). Er verbessert auch die Sonnen-Vorhersage der nächsten Stunden. Für weiter entfernte Tage hilft er nicht.</li>
-    <li>Für die nächsten 2 Stunden gilt das DWD-Radar, für Tag 4–14 die Ensembles (173 leicht variierte Läufe) mit ihrer Bandbreite.</li></ol></div>`;
+    <li>Für die nächsten 2 Stunden gilt das DWD-Radar, für Tag ${ensAb()}–14 die Ensembles (173 leicht variierte Läufe) mit ihrer Bandbreite.</li></ol></div>`;
   { const C = S.cal, T = C?.test, dm = x => x.split('-').reverse().join('.'); h += `<div class="card"><h3>Eichung der Sonnen-Prozente</h3>${C ? `<p style="font-size:14px;margin:6px 0 0">Einmal pro Woche werden die Vorhersagen der letzten rund 60 Tage mit ${C.stationen.length} DWD-Stationen verglichen, die Sonne selbst messen (${esc(C.stationen.map(titleCase).join(', '))}). Daraus lernt die App, wie oft es wirklich sonnig wird, wenn die Modelle Sonne melden.${calSatz(Q_HIER).mix ? ' Dafür zählen Sonnendauer und Sonnenstrahlung der Modelle.' : ''}</p>
     <table class="vt"><thead><tr><th>Vorhersage</th><th>bisherige Rechnung</th><th>geeicht</th></tr></thead><tbody>${[[0, 'am selben Tag'], [1, '1 Tag vorher'], [2, '2 Tage vorher'], [3, '3 Tage vorher']].filter(([L]) => T.brier[L]).map(([L, n]) => `<tr><td>${n}</td><td>${de(T.brier[L][0], 3)}</td><td class="app">${de(T.brier[L][1], 3)}</td></tr>`).join('')}</tbody></table>
-    <div class="src">Fehlermaß der Prozente (Brier-Score, kleiner = besser), Blindtest ${dm(T.von)} bis ${dm(T.bis)}. Jeder Testtag wurde nur mit dem Wissen der Tage davor bewertet. Stand der Eichung: ${dm(C.stand)}. Gilt für Tag 1–3 im Umkreis von ${C.region.km} km um das Bergische Land; Tag 4–14 sind noch ungeeicht.${T.kurz_min?.[1] ? ` Kurzfrist mit Satellit: Fehler der nächsten Stunde ${de(T.kurz_min[1][1], 1)} statt ${de(T.kurz_min[1][0], 1)} Minuten.` : ''}</div>` : '<p style="font-size:14px;margin:6px 0 0">Für diesen Ort gibt es gerade keine Eichung (zu weit von den Lernstationen entfernt oder Werte veraltet). Es gilt die bisherige Rechnung.</p>'}</div>`; }
+    <div class="src">Fehlermaß der Prozente (Brier-Score, kleiner = besser), Blindtest ${dm(T.von)} bis ${dm(T.bis)}. Jeder Testtag wurde nur mit dem Wissen der Tage davor bewertet. Stand der Eichung: ${dm(C.stand)}. Gilt für Tag 1–${ensAb() - 1} im Umkreis von ${C.region.km} km um das Bergische Land; Tag ${ensAb()}–14 sind noch ungeeicht.${T.kurz_min?.[1] ? ` Kurzfrist mit Satellit: Fehler der nächsten Stunde ${de(T.kurz_min[1][1], 1)} statt ${de(T.kurz_min[1][0], 1)} Minuten.` : ''}</div>` : '<p style="font-size:14px;margin:6px 0 0">Für diesen Ort gibt es gerade keine Eichung (zu weit von den Lernstationen entfernt oder Werte veraltet). Es gilt die bisherige Rechnung.</p>'}</div>`; }
   if (S.ver && S.W) {
     const st = S.bs?.obsSt;
     const rows = MODELS.map(m => ({m, v: S.ver[m.id] || {}, w: S.W.t1[m.id]})).sort((a, b) => b.w - a.w); const wmax = Math.max(...rows.map(r => r.w));
@@ -1901,7 +1911,7 @@ function renderInfo() {
       <table class="vt"><thead><tr><th>Modell</th><th>Temp.-Fehler 1 Tag vorher</th><th>Regen-Treffer</th><th>Sonne pro Tag</th><th>Gewicht Temp. / Sonne</th></tr></thead><tbody>
       ${rows.map(r => `<tr><td><b>${esc(r.m.name)}</b><br><small>${esc(r.m.org)}</small><span class="wb" style="width:${(r.w / wmax * 100).toFixed(0)}%;background:${r.m.col}"></span></td><td>${r.v.t1 ? '±' + de(r.v.t1.mae, 1) + ' °C' : '–'}${r.v.t1 ? `<br><small>${r.v.t1.bias > 0 ? 'zu warm' : 'zu kalt'} ${de(Math.abs(r.v.t1.bias), 1)}</small>` : ''}</td><td>${r.v.p ? de(r.v.p.acc * 100) + ' %' : '–'}</td><td>${r.v.s ? '±' + de(r.v.s.mae, 1) + ' Std.' + `<br><small>${r.v.s.bias > 0 ? 'zu sonnig' : 'zu trüb'} ${de(Math.abs(r.v.s.bias), 1)}</small>` : '–'}</td><td>${de(r.w * 100)} % / ${de(S.W.s[r.m.id] * 100)} %</td></tr>`).join('')}
       <tr><td><b>DWD MOSMIX</b><br><small>Stationsprognose, kein Rückblick abrufbar</small></td><td colspan="3"><small>zählt so viel wie das beste Modell</small></td><td>–</td></tr></tbody></table>
-      <div class="src">Temp.-Fehler = durchschnittliche Abweichung der Temperatur. Regen-Treffer = Anteil der 3-Stunden-Blöcke, in denen „Regen ja/nein“ stimmte. Sonne pro Tag = durchschnittliche Abweichung der Sonnenstunden je Tag (1 Tag im Voraus). Wer systematisch zu sonnig oder zu trüb rechnet, wird zur Hälfte korrigiert – auch die Ensemble-Läufe desselben Wetterdienstes. Regen-Korrektur: Die Regenschwelle jedes Modells wird so angepasst, dass es so oft Regen meldet, wie tatsächlich gemessen wurde (gedämpft; nur Tage 1–3). KNMI und DMI rechnen nur ca. 2,5 Tage selbst und zählen danach nicht mehr mit.</div></div>`;
+      <div class="src">Temp.-Fehler = durchschnittliche Abweichung der Temperatur. Regen-Treffer = Anteil der 3-Stunden-Blöcke, in denen „Regen ja/nein“ stimmte. Sonne pro Tag = durchschnittliche Abweichung der Sonnenstunden je Tag (1 Tag im Voraus). Wer systematisch zu sonnig oder zu trüb rechnet, wird zur Hälfte korrigiert – auch die Ensemble-Läufe desselben Wetterdienstes. Regen-Korrektur: Die Regenschwelle jedes Modells wird so angepasst, dass es so oft Regen meldet, wie tatsächlich gemessen wurde (gedämpft; nur Tage 1–${ensAb() - 1}). KNMI und DMI rechnen nur ca. 2,5 Tage selbst und zählen danach nicht mehr mit.</div></div>`;
   } else h += `<div class="card"><h3>Treffsicherheit</h3><p style="font-size:14px">Für diesen Ort ist gerade kein Rückblick möglich (keine DWD-Station in der Nähe oder Quelle nicht erreichbar). Alle Modelle zählen deshalb gleich.</p></div>`;
   h += `<div class="card"><h3>Datenquellen</h3><ul class="sl">${Object.entries(SRC_NAMES).map(([k, n]) => { const v = S.src[k]; return `<li><span>${v ? (v.ok ? '✅' : '⚠️') : '⏳'}</span><span>${esc(n)}</span><span>${v ? (v.ok ? hm(v.at) + ' Uhr' : esc(v.err)) : 'noch nicht geladen'}</span></li>`; }).join('')}</ul>
     <div class="src">${S.bs?.mosSt ? `MOSMIX-Station: ${esc(titleCase(S.bs.mosSt.station_name))} (${de(S.bs.mosSt.distance / 1000)} km). ` : ''}Daten: Deutscher Wetterdienst (über Bright Sky, brightsky.dev) · Open-Meteo.com (CC BY 4.0) mit Modellen von DWD, ECMWF, UK Met Office, Météo-France, KNMI, DMI, NOAA, ECCC · NOAA SWPC · Karte © OpenStreetMap-Mitwirkende. Sucrow Wetter ist ein privates Projekt, ohne Gewähr. Schrift: Inter (SIL Open Font License), lokal ausgeliefert. App-Version ${APP_V}.</div></div>`;
@@ -1979,7 +1989,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-29-24';
+const APP_V = '2026-12-30-25';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
