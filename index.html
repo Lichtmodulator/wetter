@@ -1650,10 +1650,19 @@ function togglePlay() {
 
 // ============ Drohne / Foto ============
 function kpAt(ms) { if (!S.kp) return null; const e = S.kp.find(k => ms >= k.ms && ms < k.ms + 3 * HOUR); return e ? e.kp : null; }
+// Böen aus dem DWD-Warntext in km/h (auch bei Gewitter- und Schneesturm-Warnungen, sobald dort Böen genannt sind)
+const warnBoeen = a => /BÖEN|STURM|ORKAN/i.test(`${a.event_de || ''} ${a.headline_de || ''} ${a.description_de || ''}`) ? [...(a.description_de || '').matchAll(/(\d+) km\/h/g)].map(m => +m[1]) : [];
+// Gilt in der Stunde ab ms eine amtliche Warnung mit Böen über der Herstellerangabe? (Freigabe Alexander 1.1.2027) – auch angebrochene Stunden zählen, abgelaufene Warnungen nicht
+function warnStunde(ms, lim) {
+  const now = Date.now(); let best = null;
+  for (const a of S.alerts || []) { const on = a.onset ? Date.parse(a.onset) : 0, ex = a.expires ? Date.parse(a.expires) : Infinity; if (ex <= now || on >= ms + HOUR || ex <= ms) continue; const n = warnBoeen(a); if (n.length && Math.max(...n) > lim && (!best || Math.max(...n) > Math.max(...best))) best = n; }
+  return best;
+}
 function droneEval(c) {
   const lim = DRONES[S.drone].wind * 3.6, R = []; let lvl = 0;
   const up = (l, m) => { lvl = Math.max(lvl, l); R.push([l, m]); };
-  const g = c.g80 ?? c.gust;
+  const g = c.g80 ?? c.gust, w = warnStunde(c.ms, lim);
+  if (w) up(2, `Amtliche DWD-Warnung: Böen ${w[0]}${Math.max(...w) > w[0] ? ` bis ${Math.max(...w)}` : ''} km/h (Grenze der Drohne ${de(lim)} km/h)`);
   if (nn(g)) { if (g > .85 * lim) up(2, `Böen bis ${de(g)} km/h (Grenze der Drohne ${de(lim)} km/h)`); else if (g > .6 * lim) up(1, `Böen bis ${de(g)} km/h – nah an der Grenze`); }
   if (nn(c.w120)) { if (c.w120 > .8 * lim) up(2, `Wind in 120 m Höhe ${de(c.w120)} km/h`); else if (c.w120 > .6 * lim) up(1, `Wind in 120 m Höhe ${de(c.w120)} km/h`); }
   if (c.pop >= .5) up(2, `Regenrisiko ${de(c.pop * 100)} %`); else if (c.pop >= .25) up(1, `Regenrisiko ${de(c.pop * 100)} %`);
@@ -1730,9 +1739,9 @@ function warnZeit(a, now = Date.now()) {
 function warnHtml(drohne) { // drohne = gewählte Drohne: zusätzlich der Vergleich mit ihrer Herstellerangabe
   const now = Date.now(), G = new Map(), RANG = {minor: 1, moderate: 2, severe: 3, extreme: 4}, rang = a => RANG[a.severity] || 1;
   for (const a of S.alerts || []) { if (a.expires && Date.parse(a.expires) <= now) continue; const k = a.headline_de || a.event_de || 'Wetterwarnung', L = G.get(k) || G.set(k, []).get(k); if (!L.some(b => b.onset === a.onset && b.expires === a.expires && b.description_de === a.description_de)) L.push(a); }
-  const boeen = a => /BÖEN|STURM|ORKAN/i.test(a.event_de || a.headline_de || '') && !/GEWITTER/i.test(a.event_de || a.headline_de || '') ? [...(a.description_de || '').matchAll(/(\d+) km\/h/g)].map(m => +m[1]) : [], boe = a => { const n = boeen(a); return n.length ? ` · Böen ${n[0]}${Math.max(...n) > n[0] ? ` bis ${Math.max(...n)}` : ''} km/h` : ''; };
+  const boe = a => { const n = warnBoeen(a); return n.length ? ` · Böen ${n[0]}${Math.max(...n) > n[0] ? ` bis ${Math.max(...n)}` : ''} km/h` : ''; };
   return [...G].map(([t, L]) => [t, L.sort((a, b) => (Date.parse(a.onset) || 0) - (Date.parse(b.onset) || 0)), L.reduce((m, a) => rang(a) > rang(m) ? a : m)]).sort((a, b) => rang(b[2]) - rang(a[2])).map(([t, L, m]) => {
-    const G0 = drohne ? L.flatMap(boeen) : [], lim = drohne ? drohne.wind * 3.6 : 0, dz = G0.length && Math.max(...G0) > lim ? `<span class="az dz">⛔ ${Math.min(...G0) > lim ? 'Mehr' : 'In Spitzen mehr'}, als die ${esc(drohne.name)} laut Hersteller verträgt (${de(lim)} km/h)</span>` : '';
+    const G0 = drohne ? L.flatMap(warnBoeen) : [], lim = drohne ? drohne.wind * 3.6 : 0, dz = G0.length && Math.max(...G0) > lim ? `<span class="az dz">⛔ ${Math.min(...G0) > lim ? 'Mehr' : 'In Spitzen mehr'}, als die ${esc(drohne.name)} laut Hersteller verträgt (${de(lim)} km/h)</span>` : '';
     const tipp = [...new Set(L.map(a => a.instruction_de).filter(Boolean))], seit = Math.max(...L.map(a => Date.parse(a.effective) || 0));
     return `<details class="alert ${esc(m.severity || 'minor')}"><summary>⚠︎ ${esc(t)}${L.map(a => `<span class="az">${esc(warnZeit(a, now))}${esc(boe(a))}</span>`).join('')}${dz}<span class="az am">Antippen für Einzelheiten</span></summary>${L.map(a => `<p>${L.length > 1 ? `<b>${esc(warnZeit(a, now))}:</b> ` : ''}${esc(a.description_de || '')}</p>`).join('')}${tipp.map(x => `<p><b>Hinweis:</b> ${esc(x.replace(/^Hinweis auf:\s*/, ''))}</p>`).join('')}<p style="font-size:12px">Quelle: DWD${S.alertLoc?.name ? ` für ${esc(S.alertLoc.name)}` : ''}${seit ? `, herausgegeben ${dmS(seit)}, ${hm(seit)} Uhr` : ''}</p></details>`;
   }).join('');
@@ -1891,7 +1900,7 @@ function renderDrone() {
   h += `<div class="card"><h3>So bewertet die App</h3><div style="font-size:14px">
     <b>${DRONES[S.drone].name}</b>: Herstellerangabe Windwiderstand ${de(DRONES[S.drone].wind, 1)} m/s = ${de(lim)} km/h.<br>
     Grün: Böen bis ${de(.6 * lim)} km/h (60 %), Wind in 120 m bis ${de(.6 * lim)} km/h, Regenrisiko unter 25 %.<br>
-    Rot: Böen über ${de(.85 * lim)} km/h (85 %), Wind in 120 m über ${de(.8 * lim)} km/h, Regenrisiko ab 50 %, Gewitter, Sicht unter 1 km oder Temperatur außerhalb −10 bis 40 °C.<br>
+    Rot: amtliche DWD-Warnung vor Böen über ${de(lim)} km/h, Böen über ${de(.85 * lim)} km/h (85 %), Wind in 120 m über ${de(.8 * lim)} km/h, Regenrisiko ab 50 %, Gewitter, Sicht unter 1 km oder Temperatur außerhalb −10 bis 40 °C.<br>
     Böen = Wert, den 80 % der Modelle nicht überschreiten (vorsichtig gerechnet). Kp-Index nächste 24 Std.: <b>${de(kpMax, 1)}</b>${nn(kpMax) && kpMax >= 5 ? ' – Satellitenortung kann ungenau sein' : ' – unkritisch'}.</div>
     <div class="src">Faustregeln der App, keine amtliche Freigabe. Luftraum, Flugverbotszonen und Kontrollzonen (z. B. Flughafen Düsseldorf) prüfst du auf <a href="https://maptool-dipul.dfs.de/" target="_blank" rel="noopener">dipul.de</a> (maptool-dipul.dfs.de). Die Verantwortung bleibt beim Fernpiloten.</div></div>`;
   h += `<h2>Foto-Check</h2>${alertHtml(false)}`;
@@ -2016,7 +2025,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2027-01-01-28';
+const APP_V = '2027-01-01-29';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
