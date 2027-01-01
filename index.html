@@ -92,7 +92,7 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 .hero .meta small{color:rgba(255,255,255,.85);font-size:11px}
 .hero .hsrc{font-size:12px;opacity:.85;margin-top:10px}
 .alert{border-radius:14px;padding:12px 14px;margin-top:12px;color:#1b1b1b}
-.alert.minor{background:#ffe066}.alert.moderate{background:#ffa94d}.alert.severe{background:#ff6b6b;color:#fff}.alert.extreme{background:#9c36b5;color:#fff}
+.alert .az{display:block;font-weight:500;font-size:15px;margin-top:4px}.alert .am{font-size:12px;opacity:.75}.alert[open] .am{display:none}.alert.minor{background:#ffe066}.alert.moderate{background:#ffa94d}.alert.severe{background:#ff6b6b;color:#fff}.alert.extreme{background:#9c36b5;color:#fff}
 .alert summary{font-weight:700;cursor:pointer;list-style:none}
 .alert p{margin:8px 0 0;font-size:14px}
 .nc h3{font-size:18px}.hero svg [fill="#1c7ed6"]{fill:#8fd0ff}.hero svg [stroke="#1c7ed6"]{stroke:#8fd0ff}
@@ -1720,6 +1720,22 @@ function jetztBild(c0, cur, day) {
   return {kind, himmel, stRain, sN, sg};
 }
 const jetztKind = () => jetztBild(S.cons.find(c => c.h >= Math.floor(Date.now() / HOUR)), S.cur, isDay(Date.now())).kind;
+// Amtliche Warnungen: Der DWD teilt eine Lage oft in mehrere Zeitabschnitte mit gleichem Titel (1.1.2027: Windböen 10–15 Uhr und 15–21 Uhr). Gleiche Warnart = ein Kasten, jeder Abschnitt mit Uhrzeit und Böen sofort sichtbar.
+function warnZeit(a, now = Date.now()) {
+  const u = ms => hm(ms).replace(/^0/, '').replace(':00', ''), on = a.onset ? Date.parse(a.onset) : null, ex = a.expires ? Date.parse(a.expires) : null, tag = ms => relDayS(dayKey(ms)), klein = t => t.replace('Heute', 'heute').replace('Morgen', 'morgen');
+  const nacht = ex != null && hm(ex) === '00:00', et = nacht ? tag(ex - 60e3) : ex != null ? tag(ex) : '', eu = nacht ? '24' : ex != null ? u(ex) : '';
+  if (on == null || on <= now) return ex == null ? 'Gilt jetzt, bis auf Weiteres' : `Jetzt bis ${et === 'Heute' ? '' : klein(et) + ' '}${eu} Uhr`;
+  return ex == null ? `${tag(on)} ab ${u(on)} Uhr, bis auf Weiteres` : tag(on) === et ? `${et} ${u(on)}–${eu} Uhr` : `${tag(on)} ${u(on)} Uhr bis ${klein(et)} ${eu} Uhr`;
+}
+function warnHtml() {
+  const now = Date.now(), G = new Map(), RANG = {minor: 1, moderate: 2, severe: 3, extreme: 4}, rang = a => RANG[a.severity] || 1;
+  for (const a of S.alerts || []) { if (a.expires && Date.parse(a.expires) <= now) continue; const k = a.headline_de || a.event_de || 'Wetterwarnung', L = G.get(k) || G.set(k, []).get(k); if (!L.some(b => b.onset === a.onset && b.expires === a.expires && b.description_de === a.description_de)) L.push(a); }
+  const boe = a => { const n = /BÖEN|STURM|ORKAN/i.test(a.event_de || a.headline_de || '') && !/GEWITTER/i.test(a.event_de || a.headline_de || '') ? [...(a.description_de || '').matchAll(/(\d+) km\/h/g)].map(m => +m[1]) : []; return n.length ? ` · Böen ${n[0]}${Math.max(...n) > n[0] ? ` bis ${Math.max(...n)}` : ''} km/h` : ''; };
+  return [...G].map(([t, L]) => [t, L.sort((a, b) => (Date.parse(a.onset) || 0) - (Date.parse(b.onset) || 0)), L.reduce((m, a) => rang(a) > rang(m) ? a : m)]).sort((a, b) => rang(b[2]) - rang(a[2])).map(([t, L, m]) => {
+    const tipp = [...new Set(L.map(a => a.instruction_de).filter(Boolean))], seit = Math.max(...L.map(a => Date.parse(a.effective) || 0));
+    return `<details class="alert ${esc(m.severity || 'minor')}"><summary>⚠︎ ${esc(t)}${L.map(a => `<span class="az">${esc(warnZeit(a, now))}${esc(boe(a))}</span>`).join('')}<span class="az am">Antippen für Einzelheiten</span></summary>${L.map(a => `<p>${L.length > 1 ? `<b>${esc(warnZeit(a, now))}:</b> ` : ''}${esc(a.description_de || '')}</p>`).join('')}${tipp.map(x => `<p><b>Hinweis:</b> ${esc(x.replace(/^Hinweis auf:\s*/, ''))}</p>`).join('')}<p style="font-size:12px">Quelle: DWD${S.alertLoc?.name ? ` für ${esc(S.alertLoc.name)}` : ''}${seit ? `, herausgegeben ${dmS(seit)}, ${hm(seit)} Uhr` : ''}</p></details>`;
+  }).join('');
+}
 function renderNow() {
   const el = $('#v-jetzt'); const nowH = Math.floor(Date.now() / HOUR);
   const c0 = S.cons.find(c => c.h >= nowH);
@@ -1741,9 +1757,8 @@ function renderNow() {
     <div class="sub">Gefühlt ${de(c0?.at)}° · Heute ${de(d0?.tmin)}° bis ${de(d0?.tmax)}°</div>${S.nc && (S.nc.rain || S.nc.soon) ? `<div class="hrain">${ICR} ${esc(S.nc.msg)}</div>` : ''}
     <div class="meta"><div><b>${de(wind)}</b><small>Wind km/h ${comp8(wdir)}</small></div><div><b>${de(gust)}</b><small>Böen km/h</small></div><div><b>${de(cur?.relative_humidity ?? c0?.rh)} %</b><small>Feuchte</small></div><div><b>${nn(cur?.visibility) ? de(cur.visibility / 1000) + ' km' : nn(c0?.vis) ? de(c0.vis / 1000) + ' km' : '–'}</b><small>Sicht</small></div></div>
     <div class="hsrc">${hsrc}</div></div>`;
-  if (S.alerts && S.alerts.length) {
-    for (const a of S.alerts) h += `<details class="alert ${esc(a.severity || 'minor')}"><summary>⚠︎ ${esc(a.headline_de || a.event_de || 'Wetterwarnung')}</summary><p>${esc(a.description_de || '')}</p>${a.instruction_de ? `<p><b>Hinweis:</b> ${esc(a.instruction_de)}</p>` : ''}<p style="font-size:12px">Gültig ${a.onset ? hm(Date.parse(a.onset)) + ' Uhr ' + dmS(Date.parse(a.onset)) : ''} bis ${a.expires ? hm(Date.parse(a.expires)) + ' Uhr ' + dmS(Date.parse(a.expires)) : 'auf Weiteres'} · Quelle: DWD</p></details>`;
-  } else if (S.alerts) h += `<div class="src" style="margin-top:10px">✓ Keine DWD-Warnung für ${esc(S.alertLoc?.name || 'diesen Ort')}</div>`;
+  const warn = warnHtml(); if (warn) h += warn;
+  else if (S.alerts) h += `<div class="src" style="margin-top:10px">✓ Keine DWD-Warnung für ${esc(S.alertLoc?.name || 'diesen Ort')}</div>`;
   h += `<div id="alertNow">${alertHtml(true)}</div>`;
   if (S.nc && S.nc.pts.filter(p => p.ms >= Date.now() - 30 * 60e3).length > 1) { // veraltete Radarbilder dürfen die Seite nicht abbrechen
     const nc = S.nc, W = 340, Hh = 64, pts = nc.pts.filter(p => p.ms >= Date.now() - 30 * 60e3), t0 = pts[0].ms, t1 = pts[pts.length - 1].ms, now = Date.now();
@@ -1998,7 +2013,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2026-12-30-26';
+const APP_V = '2027-01-01-27';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
