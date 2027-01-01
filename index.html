@@ -92,7 +92,7 @@ main{max-width:760px;margin:0 auto;padding:8px 14px calc(92px + env(safe-area-in
 .hero .meta small{color:rgba(255,255,255,.85);font-size:11px}
 .hero .hsrc{font-size:12px;opacity:.85;margin-top:10px}
 .alert{border-radius:14px;padding:12px 14px;margin-top:12px;color:#1b1b1b}
-.alert .az{display:block;font-weight:500;font-size:15px;margin-top:4px}.alert .am{font-size:12px;opacity:.75}.alert[open] .am{display:none}.alert.minor{background:#ffe066}.alert.moderate{background:#ffa94d}.alert.severe{background:#ff6b6b;color:#fff}.alert.extreme{background:#9c36b5;color:#fff}
+.alert .az{display:block;font-weight:500;font-size:15px;margin-top:4px}.alert .dz{font-weight:700}.alert .am{font-size:12px;opacity:.75}.alert[open] .am{display:none}.alert.minor{background:#ffe066}.alert.moderate{background:#ffa94d}.alert.severe{background:#ff6b6b;color:#fff}.alert.extreme{background:#9c36b5;color:#fff}
 .alert summary{font-weight:700;cursor:pointer;list-style:none}
 .alert p{margin:8px 0 0;font-size:14px}
 .nc h3{font-size:18px}.hero svg [fill="#1c7ed6"]{fill:#8fd0ff}.hero svg [stroke="#1c7ed6"]{stroke:#8fd0ff}
@@ -1727,15 +1727,18 @@ function warnZeit(a, now = Date.now()) {
   if (on == null || on <= now) return ex == null ? 'Gilt jetzt, bis auf Weiteres' : `Jetzt bis ${et === 'Heute' ? '' : klein(et) + ' '}${eu} Uhr`;
   return ex == null ? `${tag(on)} ab ${u(on)} Uhr, bis auf Weiteres` : tag(on) === et ? `${et} ${u(on)}–${eu} Uhr` : `${tag(on)} ${u(on)} Uhr bis ${klein(et)} ${eu} Uhr`;
 }
-function warnHtml() {
+function warnHtml(drohne) { // drohne = gewählte Drohne: zusätzlich der Vergleich mit ihrer Herstellerangabe
   const now = Date.now(), G = new Map(), RANG = {minor: 1, moderate: 2, severe: 3, extreme: 4}, rang = a => RANG[a.severity] || 1;
   for (const a of S.alerts || []) { if (a.expires && Date.parse(a.expires) <= now) continue; const k = a.headline_de || a.event_de || 'Wetterwarnung', L = G.get(k) || G.set(k, []).get(k); if (!L.some(b => b.onset === a.onset && b.expires === a.expires && b.description_de === a.description_de)) L.push(a); }
-  const boe = a => { const n = /BÖEN|STURM|ORKAN/i.test(a.event_de || a.headline_de || '') && !/GEWITTER/i.test(a.event_de || a.headline_de || '') ? [...(a.description_de || '').matchAll(/(\d+) km\/h/g)].map(m => +m[1]) : []; return n.length ? ` · Böen ${n[0]}${Math.max(...n) > n[0] ? ` bis ${Math.max(...n)}` : ''} km/h` : ''; };
+  const boeen = a => /BÖEN|STURM|ORKAN/i.test(a.event_de || a.headline_de || '') && !/GEWITTER/i.test(a.event_de || a.headline_de || '') ? [...(a.description_de || '').matchAll(/(\d+) km\/h/g)].map(m => +m[1]) : [], boe = a => { const n = boeen(a); return n.length ? ` · Böen ${n[0]}${Math.max(...n) > n[0] ? ` bis ${Math.max(...n)}` : ''} km/h` : ''; };
   return [...G].map(([t, L]) => [t, L.sort((a, b) => (Date.parse(a.onset) || 0) - (Date.parse(b.onset) || 0)), L.reduce((m, a) => rang(a) > rang(m) ? a : m)]).sort((a, b) => rang(b[2]) - rang(a[2])).map(([t, L, m]) => {
+    const G0 = drohne ? L.flatMap(boeen) : [], lim = drohne ? drohne.wind * 3.6 : 0, dz = G0.length && Math.max(...G0) > lim ? `<span class="az dz">⛔ ${Math.min(...G0) > lim ? 'Mehr' : 'In Spitzen mehr'}, als die ${esc(drohne.name)} laut Hersteller verträgt (${de(lim)} km/h)</span>` : '';
     const tipp = [...new Set(L.map(a => a.instruction_de).filter(Boolean))], seit = Math.max(...L.map(a => Date.parse(a.effective) || 0));
-    return `<details class="alert ${esc(m.severity || 'minor')}"><summary>⚠︎ ${esc(t)}${L.map(a => `<span class="az">${esc(warnZeit(a, now))}${esc(boe(a))}</span>`).join('')}<span class="az am">Antippen für Einzelheiten</span></summary>${L.map(a => `<p>${L.length > 1 ? `<b>${esc(warnZeit(a, now))}:</b> ` : ''}${esc(a.description_de || '')}</p>`).join('')}${tipp.map(x => `<p><b>Hinweis:</b> ${esc(x.replace(/^Hinweis auf:\s*/, ''))}</p>`).join('')}<p style="font-size:12px">Quelle: DWD${S.alertLoc?.name ? ` für ${esc(S.alertLoc.name)}` : ''}${seit ? `, herausgegeben ${dmS(seit)}, ${hm(seit)} Uhr` : ''}</p></details>`;
+    return `<details class="alert ${esc(m.severity || 'minor')}"><summary>⚠︎ ${esc(t)}${L.map(a => `<span class="az">${esc(warnZeit(a, now))}${esc(boe(a))}</span>`).join('')}${dz}<span class="az am">Antippen für Einzelheiten</span></summary>${L.map(a => `<p>${L.length > 1 ? `<b>${esc(warnZeit(a, now))}:</b> ` : ''}${esc(a.description_de || '')}</p>`).join('')}${tipp.map(x => `<p><b>Hinweis:</b> ${esc(x.replace(/^Hinweis auf:\s*/, ''))}</p>`).join('')}<p style="font-size:12px">Quelle: DWD${S.alertLoc?.name ? ` für ${esc(S.alertLoc.name)}` : ''}${seit ? `, herausgegeben ${dmS(seit)}, ${hm(seit)} Uhr` : ''}</p></details>`;
   }).join('');
 }
+// Warnungen oder „keine Warnung“; lädt die Quelle nicht, steht das in errBox und hier nichts
+const warnBox = drohne => warnHtml(drohne) || (S.alerts ? `<div class="src" style="margin-top:10px">✓ Keine DWD-Warnung für ${esc(S.alertLoc?.name || 'diesen Ort')}</div>` : '');
 function renderNow() {
   const el = $('#v-jetzt'); const nowH = Math.floor(Date.now() / HOUR);
   const c0 = S.cons.find(c => c.h >= nowH);
@@ -1757,8 +1760,7 @@ function renderNow() {
     <div class="sub">Gefühlt ${de(c0?.at)}° · Heute ${de(d0?.tmin)}° bis ${de(d0?.tmax)}°</div>${S.nc && (S.nc.rain || S.nc.soon) ? `<div class="hrain">${ICR} ${esc(S.nc.msg)}</div>` : ''}
     <div class="meta"><div><b>${de(wind)}</b><small>Wind km/h ${comp8(wdir)}</small></div><div><b>${de(gust)}</b><small>Böen km/h</small></div><div><b>${de(cur?.relative_humidity ?? c0?.rh)} %</b><small>Feuchte</small></div><div><b>${nn(cur?.visibility) ? de(cur.visibility / 1000) + ' km' : nn(c0?.vis) ? de(c0.vis / 1000) + ' km' : '–'}</b><small>Sicht</small></div></div>
     <div class="hsrc">${hsrc}</div></div>`;
-  const warn = warnHtml(); if (warn) h += warn;
-  else if (S.alerts) h += `<div class="src" style="margin-top:10px">✓ Keine DWD-Warnung für ${esc(S.alertLoc?.name || 'diesen Ort')}</div>`;
+  h += warnBox();
   h += `<div id="alertNow">${alertHtml(true)}</div>`;
   if (S.nc && S.nc.pts.filter(p => p.ms >= Date.now() - 30 * 60e3).length > 1) { // veraltete Radarbilder dürfen die Seite nicht abbrechen
     const nc = S.nc, W = 340, Hh = 64, pts = nc.pts.filter(p => p.ms >= Date.now() - 30 * 60e3), t0 = pts[0].ms, t1 = pts[pts.length - 1].ms, now = Date.now();
@@ -1877,6 +1879,7 @@ function renderDrone() {
   const el = $('#v-drohne'); const nowH = Math.floor(Date.now() / HOUR);
   const hrs = S.cons.filter(c => c.h >= nowH).slice(0, 48);
   let h = errBox() + `<h2>Drohnen-Check</h2><div class="row" style="margin-top:8px">${Object.entries(DRONES).map(([k, d]) => `<button class="chip" data-drone="${k}" aria-pressed="${S.drone === k}">${d.name}</button>`).join('')}</div>`;
+  h += warnBox(DRONES[S.drone]); // amtliche Warnung zuerst (Freigabe Alexander 1.1.2027)
   if (!hrs.length) { el.innerHTML = h + '<div class="card">Keine Daten.</div>'; return; }
   const ev = hrs.map(c => ({c, ...droneEval(c)})); const e0 = ev[0], lim = DRONES[S.drone].wind * 3.6;
   h += `<div class="dstat l${e0.lvl}"><div class="big">${LVL[e0.lvl]}${e0.night && e0.lvl < 2 ? ' – aber dunkel' : ''}</div><div style="font-size:14px;opacity:.92">Jetzt · Böen ${de(e0.g)} km/h · Wind in 120 m ${de(e0.c.w120)} km/h · ${de(e0.c.t)} °C${e0.night ? ' · dunkel' : ''}</div>${e0.R.length || e0.night ? `<ul>${e0.R.map(r => `<li>${esc(r[1])}</li>`).join('')}${e0.night ? '<li>Nach Sonnenuntergang: Regeln für Nachtflüge und Beleuchtung beachten</li>' : ''}</ul>` : ''}</div>`;
@@ -2013,7 +2016,7 @@ addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 10 * 60e3) loadAll(); });
 setInterval(() => { if (document.visibilityState === 'visible' && Date.now() - S.loadedAt > 15 * 60e3) loadAll(); }, 60e3);
 // ---- Automatisch neue App-Version laden (GitHub Pages hält Seiten bis zu 10 Min. im Zwischenspeicher) ----
-const APP_V = '2027-01-01-27';
+const APP_V = '2027-01-01-28';
 async function checkUpdate() {
   try {
     const j = await (await fetch('version.json?t=' + Date.now(), {cache: 'no-store'})).json();
